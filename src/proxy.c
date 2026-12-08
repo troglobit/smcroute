@@ -66,12 +66,6 @@ struct gen {
 	time_t expires;
 };
 
-/* A burst of @left sends, some interval apart */
-struct burst {
-	int    left;
-	time_t next;
-};
-
 struct source {
 	TAILQ_ENTRY(source) link;
 	inet_addr_t addr;
@@ -89,7 +83,8 @@ struct member {
 	int          exclude;
 	time_t       expires;		/* group timer, EXCLUDE mode */
 	struct gen   gen;		/* lowest host version present */
-	struct burst query;		/* group-specific queries */
+	int          leaving;		/* last member intervals left */
+	struct proxy_iface *pif;
 	TAILQ_HEAD(, source) sources;
 };
 
@@ -228,11 +223,15 @@ static struct querier *querier_of(struct proxy_iface *pif, int family)
 	return &pif->querier[family == AF_INET6];
 }
 
-/* Lower a timer, never extend it */
-static void lower(time_t *expires, time_t to)
+/* Lower a timer, never extend it.  Returns 1 when lowered. */
+static int lower(time_t *expires, time_t to)
 {
-	if (*expires > to)
-		*expires = to;
+	if (*expires <= to)
+		return 0;
+
+	*expires = to;
+
+	return 1;
 }
 
 /* Older version seen, RFC 3376 §7.2.1 and §7.3.2 */
@@ -249,18 +248,6 @@ static void gen_tick(struct gen *g, time_t t)
 {
 	if (g->cur < 3 && g->expires <= t)
 		g->cur = 3;
-}
-
-/* Returns 1 when the next send of the burst is due, and schedules the one after */
-static int burst_due(struct burst *b, time_t t, int interval)
-{
-	if (!b->left || b->next > t)
-		return 0;
-
-	b->left--;
-	b->next = t + interval;
-
-	return 1;
 }
 
 /* Our address of @family on @iface, 0 if none */
@@ -356,6 +343,7 @@ static struct member *member_get(struct proxy_iface *pif, inet_addr_t *group, in
 		return NULL;
 	}
 
+	m->pif     = pif;
 	m->group   = *group;
 	m->exclude = exclude;
 	m->gen.cur = 3;
@@ -367,10 +355,22 @@ static struct member *member_get(struct proxy_iface *pif, inet_addr_t *group, in
 	return m;
 }
 
+static void last_member(void *arg);
+
+static void leaving_stop(struct member *m)
+{
+	if (!m->leaving)
+		return;
+
+	m->leaving = 0;
+	timer_del(last_member, m);
+}
+
 static void member_del(struct proxy_iface *pif, struct member *m)
 {
 	struct source *s, *tmp;
 
+	leaving_stop(m);
 	TAILQ_FOREACH_SAFE(s, &m->sources, link, tmp) {
 		TAILQ_REMOVE(&m->sources, s, link);
 		free(s);
@@ -777,9 +777,79 @@ void proxy_topology(int bridge, int port)
 }
 
 /*
- * Age memberships once a second; entries fall back to INCLUDE mode
- * when the group timer runs out and go away when nothing is left.
+ * Age a membership; it falls back to INCLUDE mode when the group timer
+ * runs out and goes away when nothing is left.
  */
+static void member_age(struct member *m, time_t t)
+{
+	const char *ifname = m->pif->iface->ifname;
+	inet_addr_t group = m->group;
+	struct source *s, *tmp;
+	int changed = 0;
+
+	TAILQ_FOREACH_SAFE(s, &m->sources, link, tmp) {
+		if (s->expires > t)
+			continue;
+
+		TAILQ_REMOVE(&m->sources, s, link);
+		free(s);
+		changed = 1;
+	}
+
+	if (m->exclude && m->expires <= t) {
+		m->exclude = 0;
+		changed = 1;
+	}
+
+	if (!changed)
+		return;
+
+	if (!m->exclude && TAILQ_EMPTY(&m->sources)) {
+		char g[INET_ADDRSTR_LEN];
+
+		smclog(LOG_INFO, "Membership for %s on %s timed out",
+		       inet_addr2str(&group, g, sizeof(g)), ifname);
+		script_member("leave", ifname, &group);
+		member_del(m->pif, m);
+	}
+
+	membership_changed(&group);
+}
+
+/* The rest of the group-specific queries, then the timeout */
+static void last_member(void *arg)
+{
+	struct member *m = arg;
+
+	if (m->leaving > 1) {
+		m->leaving--;
+		send_query(m->pif, m->group.ss_family, &m->group);
+		return;
+	}
+
+	/* timers fire up to 250 ms early, maybe before the second turns */
+	leaving_stop(m);
+	member_age(m, now() + 1);
+}
+
+/*
+ * Query the group, the first at once, RFC 3376 §6.6.3.1, the rest one
+ * last member interval apart.
+ */
+static void leaving_start(struct member *m)
+{
+	char g[INET_ADDRSTR_LEN];
+
+	smclog(LOG_INFO, "Leave for %s on %s, querying the group",
+	       inet_addr2str(&m->group, g, sizeof(g)), m->pif->iface->ifname);
+
+	leaving_stop(m);
+	send_query(m->pif, m->group.ss_family, &m->group);
+	m->leaving = settings[ROBUSTNESS].val;
+	timer_add(settings[LAST_MEMBER_INTERVAL].val, last_member, m);
+}
+
+/* Age memberships once a second, except those timed by last_member() */
 static void sweep(void *arg)
 {
 	struct proxy_iface *pif;
@@ -799,41 +869,9 @@ static void sweep(void *arg)
 		querier_tick(pif, AF_INET6, t);
 #endif
 		TAILQ_FOREACH_SAFE(m, &pif->members, link, mtmp) {
-			inet_addr_t group = m->group;
-			struct source *s, *stmp;
-			int changed = 0;
-
 			gen_tick(&m->gen, t);
-			if (burst_due(&m->query, t, settings[LAST_MEMBER_INTERVAL].val))
-				send_query(pif, group.ss_family, &group);
-
-			TAILQ_FOREACH_SAFE(s, &m->sources, link, stmp) {
-				if (s->expires > t)
-					continue;
-
-				TAILQ_REMOVE(&m->sources, s, link);
-				free(s);
-				changed = 1;
-			}
-
-			if (m->exclude && m->expires <= t) {
-				m->exclude = 0;
-				changed = 1;
-			}
-
-			if (!changed)
-				continue;
-
-			if (!m->exclude && TAILQ_EMPTY(&m->sources)) {
-				char g[INET_ADDRSTR_LEN];
-
-				smclog(LOG_INFO, "Membership for %s on %s timed out",
-				       inet_addr2str(&group, g, sizeof(g)), pif->iface->ifname);
-				script_member("leave", pif->iface->ifname, &group);
-				member_del(pif, m);
-			}
-
-			membership_changed(&group);
+			if (!m->leaving)
+				member_age(m, t);
 		}
 	}
 }
@@ -1033,8 +1071,8 @@ void proxy_report(struct iface *iface, inet_addr_t *src, inet_addr_t *group, int
 	if (!m)
 		return;
 
-	m->expires    = t + group_interval(pif);
-	m->query.left = 0;
+	m->expires = t + group_interval(pif);
+	leaving_stop(m);
 	gen_seen(&m->gen, gen, m->expires);
 
 	smclog(LOG_INFO, "Member report for %s from %s on %s, v%d", inet_addr2str(group, g, sizeof(g)),
@@ -1076,11 +1114,8 @@ void proxy_include(struct iface *iface, inet_addr_t *src, inet_addr_t *group, in
 		membership_changed(group);
 }
 
-/*
- * Query the group before dropping it, RFC 3376 §6.4.2 and §7.3.2.
- * Returns the member to act on, or NULL to ignore the leave.
- */
-static struct member *leaving(struct iface *iface, inet_addr_t *src, inet_addr_t *group, int gen, time_t t)
+/* Returns the member to act on, or NULL to ignore the leave */
+static struct member *leaving(struct iface *iface, inet_addr_t *src, inet_addr_t *group, int gen)
 {
 	char g[INET_ADDRSTR_LEN], s[INET_ADDRSTR_LEN];
 	struct proxy_iface *pif;
@@ -1100,17 +1135,8 @@ static struct member *leaving(struct iface *iface, inet_addr_t *src, inet_addr_t
 		why = "not querier";
 	else if (m->gen.cur == 1 || (m->gen.cur == 2 && gen == 3))
 		why = "older hosts present";
-	else {
-		if (!m->query.left) {
-			smclog(LOG_INFO, "Leave for %s from %s on %s, querying the group",
-			       inet_addr2str(group, g, sizeof(g)), inet_addr2str(src, s, sizeof(s)),
-			       iface->ifname);
-			m->query.left = settings[ROBUSTNESS].val;
-			m->query.next = t;
-		}
-
+	else
 		return m;
-	}
 
 	smclog(LOG_DEBUG, "Leave for %s from %s on %s ignored, %s", inet_addr2str(group, g, sizeof(g)),
 	       inet_addr2str(src, s, sizeof(s)), iface->ifname, why);
@@ -1124,9 +1150,9 @@ void proxy_leave(struct iface *iface, inet_addr_t *src, inet_addr_t *group, int 
 	struct member *m;
 	time_t t = now();
 
-	m = leaving(iface, src, group, gen, t);
-	if (m && m->exclude)
-		lower(&m->expires, t + last_member_time());
+	m = leaving(iface, src, group, gen);
+	if (m && m->exclude && lower(&m->expires, t + last_member_time()))
+		leaving_start(m);
 }
 
 /* IGMPv3 or MLDv2 BLOCK record: these sources no longer wanted */
@@ -1134,9 +1160,10 @@ void proxy_block(struct iface *iface, inet_addr_t *src, inet_addr_t *group, inet
 {
 	struct member *m;
 	time_t t = now();
+	int lowered = 0;
 	int i;
 
-	m = leaving(iface, src, group, 3, t);
+	m = leaving(iface, src, group, 3);
 	if (!m || m->exclude)
 		return;
 
@@ -1145,8 +1172,11 @@ void proxy_block(struct iface *iface, inet_addr_t *src, inet_addr_t *group, inet
 
 		s = source_find(m, &srcs[i]);
 		if (s)
-			lower(&s->expires, t + last_member_time());
+			lowered |= lower(&s->expires, t + last_member_time());
 	}
+
+	if (lowered)
+		leaving_start(m);
 }
 
 /* The elected querier of @family on @pif, NULL when none */
