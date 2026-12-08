@@ -76,6 +76,13 @@ collect()
     sleep 2
 }
 
+# Capture FILTER on eth0 in NETNS to PCAP until killed, prints the PID
+capture()
+{
+    nsenter --net="$1" -- tshark -lni eth0 -w "$2" "$3" >/dev/null 2>&1 &
+    echo $! | tee -a "/tmp/$NM/PIDs"
+}
+
 # Set up a basic bridge topology, two VETH pairs with one end in the
 # bridge and the other free.  Each pair is also in a separate VLAN.
 #

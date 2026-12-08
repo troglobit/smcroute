@@ -31,8 +31,7 @@ print "Starting smcrouted ..."
 sleep 2
 
 print "Starting collector, the startup query is already sent ..."
-nsenter --net="$LEFT" -- tshark -lni eth0 -w "/tmp/$NM/b1.pcap" 'igmp' >/dev/null 2>&1 &
-C1=$!
+C1=$(capture "$LEFT" "/tmp/$NM/b1.pcap" igmp)
 sleep 1
 
 print "Flapping bridge port b1 ..."

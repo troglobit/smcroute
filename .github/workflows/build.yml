@@ -1,21 +1,27 @@
 name: Bob the Builder
 
-# Run on all branches, including all pull requests, except the 'dev'
-# branch since that's where we run Coverity Scan (limited tokens/day)
+# Run on pull requests and on pushes to master.  A branch with an open
+# pull request would otherwise build every commit twice.  Use Run
+# workflow, or 'gh workflow run build.yml --ref BRANCH', for a branch
+# without one.
 on:
   push:
     branches:
-      - '**'
-      - '!dev'
+      - master
   pull_request:
-    branches:
-      - '**'
+  workflow_dispatch:
+
+# A new push to a pull request replaces its run, master builds every push
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
     # Verify we can build on latest Ubuntu with both gcc and clang
     name: ${{ matrix.compiler }}
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     strategy:
       matrix:
         compiler: [gcc, clang]
@@ -25,9 +31,15 @@ jobs:
       CC: ${{ matrix.compiler }}
     steps:
       - name: Install dependencies
+        timeout-minutes: 10
         run: |
           sudo modprobe ip_gre
-          sudo apt-get -y update
+          echo 'Acquire::Retries "3"; Acquire::http::Timeout "30";' \
+              | sudo tee /etc/apt/apt.conf.d/80-retries
+          # A throttled mirror trickles data and never times out
+          for i in 1 2 3; do
+              sudo timeout 120 apt-get -y update && break
+          done
           sudo apt-get -y install pkg-config libsystemd-dev libcap-dev tshark iptables valgrind
       - name: Install mtools
         run: |
@@ -77,6 +89,7 @@ jobs:
         run: |
           make check || (cat test/test-suite.log; false)
       - name: Upload Test Results
+        if: always()
         uses: actions/upload-artifact@v7
         with:
           name: smcroute-test-${{ matrix.compiler }}
@@ -86,6 +99,7 @@ jobs:
     # Verify the build on FreeBSD, the tests need Linux network namespaces
     name: freebsd
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v6
       - name: Build on FreeBSD

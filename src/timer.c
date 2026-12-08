@@ -95,7 +95,7 @@ static struct timer *find(void (*cb), void *arg)
 	struct timer *entry;
 
 	LIST_FOREACH(entry, &timer_list, link) {
-		if (entry->cb != cb || entry->arg != arg)
+		if (!entry->active || entry->cb != cb || entry->arg != arg)
 			continue;
 
 		return entry;
@@ -146,7 +146,7 @@ static void run(int sd, void *arg)
 
 	clock_gettime(CLOCK_MONOTONIC, &now);
 	LIST_FOREACH_SAFE(entry, &timer_list, link, tmp) {
-		if (expired(entry, &now)) {
+		if (entry->active && expired(entry, &now)) {
 			if (entry->cb)
 				entry->cb(entry->arg);
 			set(entry, &now);
