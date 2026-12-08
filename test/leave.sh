@@ -27,9 +27,7 @@ EOF
 cat "/tmp/$NM/conf"
 
 print "Starting control traffic collector on downstream host ..."
-nsenter --net="$DOWN" -- tshark -lni eth0 -w "/tmp/$NM/ctrl.pcap" igmp 2>/dev/null &
-CTRL=$!
-echo $CTRL >> "/tmp/$NM/PIDs"
+CTRL=$(capture "$DOWN" "/tmp/$NM/ctrl.pcap" igmp)
 sleep 1
 
 print "Starting smcrouted ..."

@@ -32,20 +32,14 @@ phyint $IF2 enable downstream
 EOF
 cat "/tmp/$NM/conf"
 
-capture()
-{
-    nsenter --net="$1" -- tshark -lni eth0 -w "$2" 'igmp or ip6' >/dev/null 2>&1 &
-    echo $!
-}
-
 count()
 {
     tshark -r "$1" -Y "$2" 2>/dev/null | grep -c .
 }
 
 print "Starting control traffic collectors ..."
-C1=$(capture "$LAN1" "/tmp/$NM/lan1.pcap")
-C2=$(capture "$LAN2" "/tmp/$NM/lan2.pcap")
+C1=$(capture "$LAN1" "/tmp/$NM/lan1.pcap" "igmp or ip6")
+C2=$(capture "$LAN2" "/tmp/$NM/lan2.pcap" "igmp or ip6")
 sleep 1
 
 print "Starting smcrouted ..."
@@ -72,7 +66,7 @@ sleep 1
 print "Verifying the host is now querier on $IF1 ..."
 ../src/smcroutectl -u "/tmp/$NM/sock" -d show members | tee "/tmp/$NM/members"
 ../src/smcroutectl -u "/tmp/$NM/sock" show querier | tee "/tmp/$NM/querier"
-C1=$(capture "$LAN1" "/tmp/$NM/lan1-after.pcap")
+C1=$(capture "$LAN1" "/tmp/$NM/lan1-after.pcap" "igmp or ip6")
 sleep 5
 kill $C1
 sleep 1

@@ -36,9 +36,7 @@ EOF
 cat "/tmp/$NM/conf"
 
 print "Starting control traffic collector on upstream ..."
-nsenter --net="$UP" -- tshark -lni eth0 -w "/tmp/$NM/ctrl.pcap" 'igmp or ip6' 2>/dev/null &
-CTRL=$!
-echo $CTRL >> "/tmp/$NM/PIDs"
+CTRL=$(capture "$UP" "/tmp/$NM/ctrl.pcap" "igmp or ip6")
 sleep 1
 
 print "Starting smcrouted ..."
