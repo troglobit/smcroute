@@ -319,6 +319,7 @@ int kern_proxy_queries(void)
 	return sdp != -1;
 }
 
+#ifdef HAVE_IPV6_MULTICAST_HOST
 /* ICMPv6 checksum with the pseudo-header, RFC 8200 §8.1 */
 static uint16_t icmp6_cksum(const struct ip6_hdr *ip6, const void *buf, size_t len)
 {
@@ -335,6 +336,7 @@ static uint16_t icmp6_cksum(const struct ip6_hdr *ip6, const void *buf, size_t l
 
 	return ~sum;
 }
+#endif
 
 /* Queries from 0.0.0.0 and ::, Linux fills in the address on raw IP sockets */
 static int send_raw(struct iface *iface, inet_addr_t *dst, const void *buf, size_t len)
