@@ -38,6 +38,10 @@ All notable changes to the project are documented in this file.
   the routes in the kernel
 - `smcroutectl -j show interfaces` lists the `phyint` settings:
   ttl-threshold, mrdisc, role, proxy-querier and query-interval
+- `smcrouted` exits with code 69 when it gets no multicast routing
+  socket because another daemon holds them.  It used to carry on
+  without one.  With only the IPv4 or the IPv6 socket in use it logs
+  a warning and routes the other family, e.g., IPv4 next to `pim6sd`
 - The `-e` script is also called with `join` and `leave` for proxy
   memberships, with `$iface` and `$group` set
 - Multicast router discovery, RFC 4286, is built by default, also for
@@ -52,6 +56,8 @@ All notable changes to the project are documented in this file.
 
 ### Fixes
 
+- IPv6 multicast routing was not set up when IPv4 multicast routing
+  was unavailable, e.g., on a kernel without `CONFIG_IP_MROUTE`
 - Fix #225: stack buffer overflow, and possible daemon crash, when
   adding a `(*,G)` multicast route with the maximum number (32) of
   outbound interfaces.  Also hardens the same code path against a

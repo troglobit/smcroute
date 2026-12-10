@@ -182,25 +182,27 @@ static void cache_flush(void *arg)
  * routing socket to this program (only!).
  *
  * Returns:
- * POSIX OK(0) on success, non-zero on error with @errno set.
+ * POSIX OK(0) on success, the errno value on error.
  */
 static int mroute4_enable(int table_id)
 {
+	int err;
+
 	if (kern_mroute_init(table_id, handle_nocache4, NULL)) {
-		switch (errno) {
+		err = errno;
+		switch (err) {
 		case ENOPROTOOPT:
 			smclog(LOG_WARNING, "Kernel does not even support IGMP, skipping ...");
 			break;
 
 		case EPROTONOSUPPORT:
-			smclog(LOG_ERR, "Cannot set IPv4 multicast routing table id: %s", strerror(errno));
+			smclog(LOG_ERR, "Cannot set IPv4 multicast routing table id: %s", strerror(err));
 			smclog(LOG_ERR, "Make sure your kernel has CONFIG_IP_MROUTE_MULTIPLE_TABLES=y");
 			break;
 
 		case EADDRINUSE:
-			smclog(LOG_ERR, "IPv4 multicast routing API already in use: %s",
-			       strerror(errno));
-			smclog(LOG_ERR, "Is another multicast routing daemon (igmpproxy, mcpd, pimd) running?");
+			smclog(LOG_WARNING, "IPv4 multicast routing API already in use, skipping ...");
+			smclog(LOG_WARNING, "Is another multicast routing daemon (igmpproxy, mcpd, pimd) running?");
 			break;
 
 		case EOPNOTSUPP:
@@ -209,11 +211,11 @@ static int mroute4_enable(int table_id)
 
 		default:
 			smclog(LOG_ERR, "Failed initializing IPv4 multicast routing API: %s",
-			       strerror(errno));
+			       strerror(err));
 			break;
 		}
 
-		return 1;
+		return err;
 	}
 
 	return 0;
@@ -810,29 +812,31 @@ static void handle_nocache6(int sd, void *arg)
  * routing socket to this program (only!).
  *
  * Returns:
- * POSIX OK(0) on success, non-zero on error with @errno set.
+ * POSIX OK(0) on success, the errno value on error.
  */
 static int mroute6_enable(int table_id)
 {
 #ifndef HAVE_IPV6_MULTICAST_ROUTING
 	(void)table_id;
 #else
+	int err;
+
 	if (kern_mroute6_init(table_id, handle_nocache6, NULL)) {
-		switch (errno) {
+		err = errno;
+		switch (err) {
 		case ENOPROTOOPT:
 			smclog(LOG_WARNING, "Kernel does not even support IPv6 ICMP, skipping ...");
 			break;
 
 		case EPROTONOSUPPORT:
 			smclog(LOG_ERR, "Cannot set IPv6 multicast routing table id: %s",
-			       strerror(errno));
+			       strerror(err));
 			smclog(LOG_ERR, "Make sure your kernel has CONFIG_IPV6_MROUTE_MULTIPLE_TABLES=y");
 			break;
 
 		case EADDRINUSE:
-			smclog(LOG_ERR, "IPv6 multicast routing API already in use: %s",
-			       strerror(errno));
-			smclog(LOG_ERR, "Is another multicast routing daemon (mldproxy, pim6d) running?");
+			smclog(LOG_WARNING, "IPv6 multicast routing API already in use, skipping ...");
+			smclog(LOG_WARNING, "Is another multicast routing daemon (mldproxy, pim6d) running?");
 			break;
 
 		case EOPNOTSUPP:
@@ -841,17 +845,17 @@ static int mroute6_enable(int table_id)
 
 		default:
 			smclog(LOG_ERR, "Failed initializing IPv6 multicast routing API: %s",
-			       strerror(errno));
+			       strerror(err));
 			break;
 		}
 
-		return 1;
+		return err;
 	}
 
 	return 0;
 #endif /* HAVE_IPV6_MULTICAST_ROUTING */
 
-	return -1;
+	return EOPNOTSUPP;
 }
 
 /**
@@ -982,6 +986,7 @@ static int mroute_dyn_add(struct mroute *route)
 int mroute_init(int table_id, int cache_tmo)
 {
 	static int running = 0;
+	int err4, err6;
 
 	TAILQ_INIT(&conf_list);
 	TAILQ_INIT(&kern_list);
@@ -992,8 +997,12 @@ int mroute_init(int table_id, int cache_tmo)
 		timer_add(cache_tmo, cache_flush, NULL);
 	}
 
-	return  mroute4_enable(table_id) ||
-		mroute6_enable(table_id);
+	err4 = mroute4_enable(table_id);
+	err6 = mroute6_enable(table_id);
+	if (!err4 || !err6)
+		return 0;
+
+	return err4 == EADDRINUSE || err6 == EADDRINUSE ? EADDRINUSE : EOPNOTSUPP;
 }
 
 void mroute_exit(void)

@@ -167,7 +167,7 @@ static int server_loop(void)
  * error code in the parent and the initscript will fail */
 static int start_server(void)
 {
-	int api = 2, busy = 0;
+	int rc;
 
 	if (geteuid() != 0) {
 		smclog(LOG_ERR, "Need root privileges to start %s", prognm);
@@ -205,20 +205,12 @@ static int start_server(void)
 	iface_init();
 	pending_init();
 
-	if (mroute_init(table_id, cache_tmo)) {
-		if (errno == EADDRINUSE)
-			busy++;
-		api--;
+	rc = mroute_init(table_id, cache_tmo);
+	if (rc == EADDRINUSE) {
+		smclog(LOG_ERR, "Another multicast routing application is already running.");
+		exit(EX_UNAVAILABLE);
 	}
-
-	/* At least one API (IPv4 or IPv6) must have initialized successfully
-	 * otherwise we abort the server initialization. */
-	if (!api) {
-		if (busy) {
-			smclog(LOG_ERR, "Another multicast routing application is already running.");
-			exit(EX_UNAVAILABLE);
-		}
-
+	if (rc) {
 		smclog(LOG_ERR, "Kernel does not support multicast routing.");
 		exit(EX_PROTOCOL);
 	}
