@@ -137,8 +137,8 @@ systems support 32 in total — so on hosts with many interfaces only
 list the ones you actually need.
 .Pp
 .Cm mrdisc
-is an IPv4 specific feature flag to enable Multicast Router Discovery
-protocol, RFC4286, announcement.  This standard is supported by some
+enables Multicast Router Discovery, RFC4286, on the interface:
+advertisements for IPv4 and IPv6, and replies to solicitations.  This standard is supported by some
 switch (and router) manufacturers and may be used instead of having
 .Cm mgroup
 statements for all possible multicast groups you may want to forward.

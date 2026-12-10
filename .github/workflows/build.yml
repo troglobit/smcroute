@@ -53,7 +53,7 @@ jobs:
         # root dropped and wants to write .trs and .log files.
         run: |
           set -x
-          OPTS="--cache-file=/tmp/config.cache --prefix= --enable-mrdisc --enable-test"
+          OPTS="--cache-file=/tmp/config.cache --prefix= --enable-test"
           ./autogen.sh
           if [ "$CC" = "clang" ]; then
               compat_valgrind="-gdwarf-4"

@@ -777,6 +777,7 @@ int kern_mroute6_init(int table_id, void (*cb)(int, void *), void *arg)
 	ICMP6_FILTER_SETPASS(MLD_LISTENER_REPORT, &filt);
 	ICMP6_FILTER_SETPASS(MLD_LISTENER_REDUCTION, &filt);
 	ICMP6_FILTER_SETPASS(MLDV2_LISTENER_REPORT, &filt);
+	ICMP6_FILTER_SETPASS(MRD_ICMP6 + SOLICIT, &filt);
 	if (setsockopt(sd6, IPPROTO_ICMPV6, ICMP6_FILTER, &filt, sizeof(filt)))
 		smclog(LOG_WARNING, "Failed setting ICMPv6 filter: %s", strerror(errno));
 

@@ -1,4 +1,4 @@
-/* Multicast Router Discovery Protocol, RFC4286 (IPv4 only)
+/* Multicast Router Discovery, RFC 4286
  *
  * Copyright (C) 2017-2026  Joachim Wiberg <troglobit@gmail.com>
  *
@@ -17,17 +17,6 @@
  * Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301 USA
  */
 
-#ifndef __linux__
-/* We use SO_BINDTODEVICE to be able to send MRDISC on interfaces that
- * may not have an IP address yet.  I have not found any way of doing
- * this on FreeBSD.  Best I could find was an aging patch for IP_SENDIF
- * https://forums.freebsd.org/threads/so_bindtodevice-undeclared-on-freebsd-12.73731/
- * that never got merged.  It's possible there are other ways to do the
- * same, but now you know as much as I do.
- */
-#error Currently only works on Linux, patches for FreeBSD are most welcome.
-#endif
-
 #include "config.h"
 #include "queue.h"
 
@@ -35,198 +24,128 @@
 #include <string.h>
 #include <stdint.h>
 #include <stdlib.h>
-#include <stdio.h>
-#include <unistd.h>
+#include <time.h>
 
-#include <arpa/inet.h>
-#include <net/if.h>
+#include <netinet/in.h>
 #include <netinet/ip.h>
-#include <netinet/igmp.h>
 #include <sys/socket.h>
 
+#include "iface.h"
 #include "inet.h"
+#include "kern.h"
 #include "log.h"
+#include "mcgroup.h"
 #include "mrdisc.h"
 #include "socket.h"
 #include "timer.h"
-#include "util.h"
 
-#define MC_ALL_ROUTERS       "224.0.0.2"
-#define MC_ALL_SNOOPERS      "224.0.0.106"
+/* All messages are sent 8 bytes long, Linux drops shorter IGMP and ICMPv6 */
+#define MRD_LEN		8
 
-#define IGMP_MRDISC_ANNOUNCE 0x30
-#define IGMP_MRDISC_SOLICIT  0x31
-#define IGMP_MRDISC_TERM     0x32
+struct mrd {
+	LIST_ENTRY(mrd) link;
 
-struct ifsock {
-	LIST_ENTRY(ifsock) link;
-
-	int    sd;
-	char   ifname[IFNAMSIZ];
-	vifi_t vif;
+	int    ifindex;
+	int    family;
+	int    sd;			/* holds the All-Routers membership */
+	time_t replied;			/* last solicited advertisement */
 };
 
-static uint8_t interval       = 20;
-static LIST_HEAD(ifslist, ifsock) ifsock_list = LIST_HEAD_INITIALIZER();
+static uint8_t interval = MRDISC_INTERVAL_DEFAULT;
+static LIST_HEAD(, mrd) mrd_list = LIST_HEAD_INITIALIZER();
 
-
-static struct ifsock *find(int sd)
+static struct mrd *find(int ifindex, int family)
 {
-	struct ifsock *entry;
+	struct mrd *entry;
 
-	LIST_FOREACH(entry, &ifsock_list, link) {
-		if (entry->sd == sd)
+	LIST_FOREACH(entry, &mrd_list, link) {
+		if (entry->ifindex == ifindex && entry->family == family)
 			return entry;
 	}
 
 	return NULL;
 }
 
-static void compose_addr(struct sockaddr_in *sin, char *group)
+/* Send to All-Snoopers from the address of @iface, link-local for IPv6 */
+static int mrd_send(struct iface *iface, int family, int msg)
 {
-	memset(sin, 0, sizeof(*sin));
-	sin->sin_family      = AF_INET;
-	sin->sin_addr.s_addr = inet_addr(group);
+	uint8_t buf[MRD_LEN] = { 0 };
+	inet_addr_t src = { 0 }, dst = { 0 };
+
+	if (msg == ADVERT)
+		buf[1] = interval;
+
+#ifdef HAVE_IPV6_MULTICAST_HOST
+	if (family == AF_INET6) {
+		if (IN6_IS_ADDR_UNSPECIFIED(&iface->in6addr))
+			return errno = EADDRNOTAVAIL;
+
+		/* the kernel fills in the ICMPv6 checksum */
+		buf[0] = MRD_ICMP6 + msg;
+		inet_addr6_set(&src, &iface->in6addr);
+		inet_str2addr("ff02::6a", &dst);
+	} else
+#else
+	(void)family;
+#endif
+	{
+		uint16_t csum;
+
+		if (!iface->inaddr.s_addr)
+			return errno = EADDRNOTAVAIL;
+
+		buf[0] = MRD_IGMP + msg;
+		csum = inet_cksum(buf, sizeof(buf));
+		memcpy(&buf[2], &csum, sizeof(csum));
+		inet_addr_set(&src, &iface->inaddr);
+		inet_str2addr("224.0.0.106", &dst);
+	}
+
+	return kern_send(iface, &src, &dst, buf, sizeof(buf));
 }
 
-static int inet_send(int sd, uint8_t type, uint8_t interval)
+static void announce(struct mrd *entry)
 {
-	struct sockaddr dest;
-	struct igmp igmp;
-	ssize_t num;
+	struct iface *iface = iface_find(entry->ifindex);
 
-	memset(&igmp, 0, sizeof(igmp));
-	igmp.igmp_type = type;
-	igmp.igmp_code = interval;
-	igmp.igmp_cksum = inet_cksum(&igmp, sizeof(igmp));
-
-	compose_addr((struct sockaddr_in *)&dest, MC_ALL_SNOOPERS);
-
-	num = sendto(sd, &igmp, sizeof(igmp), 0, &dest, sizeof(dest));
-	if (num < 0)
-		return -1;
-
-	return 0;
-}
-
-/* If called with interval=0, only read() */
-static int inet_recv(int sd, uint8_t interval)
-{
-	struct igmp *igmp;
-	char buf[1530];
-	struct ip *ip;
-	ssize_t num;
-
-	memset(buf, 0, sizeof(buf));
-	num = read(sd, buf, sizeof(buf));
-	if (num < 0)
-		return -1;
-
-	ip = (struct ip *)buf;
-	igmp = (struct igmp *)(buf + (ip->ip_hl << 2));
-	if (igmp->igmp_type == IGMP_MRDISC_SOLICIT && interval > 0) {
-		smclog(LOG_DEBUG, "Received mrdisc solicitation");
-		return inet_send(sd, IGMP_MRDISC_ANNOUNCE, interval);
-	}
-
-	return 0;
-}
-
-static int inet_open(char *ifname)
-{
-	unsigned char ra[4] = { IPOPT_RA, 0x04, 0x00, 0x00 };
-	struct ip_mreqn mreq;
-	struct ifreq ifr;
-	int sd, val, rc;
-	char loop;
-
-	sd = socket_create(AF_INET, SOCK_RAW, IPPROTO_IGMP, mrdisc_recv, NULL);
-	if (sd < 0) {
-		smclog(LOG_ERR, "Cannot open socket: %s", strerror(errno));
-		return -1;
-	}
-
-	memset(&ifr, 0, sizeof(ifr));
-	snprintf(ifr.ifr_name, sizeof(ifr.ifr_name), "%s", ifname);
-	if (setsockopt(sd, SOL_SOCKET, SO_BINDTODEVICE, (void *)&ifr, sizeof(ifr)) < 0) {
-		if (ENODEV == errno) {
-			smclog(LOG_WARNING, "Not a valid interface, %s, skipping ...", ifname);
-			socket_close(sd);
-			return -1;
-		}
-
-		smclog(LOG_ERR, "Cannot bind socket to interface %s: %s", ifname, strerror(errno));
-		socket_close(sd);
-		return -1;
-	}
-
-	memset(&mreq, 0, sizeof(mreq));
-	mreq.imr_multiaddr.s_addr = inet_addr(MC_ALL_SNOOPERS);
-	mreq.imr_ifindex = if_nametoindex(ifname);
-        if (setsockopt(sd, IPPROTO_IP, IP_ADD_MEMBERSHIP, &mreq, sizeof(mreq))) {
-		smclog(LOG_ERR, "Failed joining group %s: %s", MC_ALL_SNOOPERS, strerror(errno));
-		return -1;
-	}
-
-	/* mrdisc solicitation messages goes to the All-Routers group */
-	mreq.imr_multiaddr.s_addr = inet_addr(MC_ALL_ROUTERS);
-	mreq.imr_ifindex = if_nametoindex(ifname);
-        if (setsockopt(sd, IPPROTO_IP, IP_ADD_MEMBERSHIP, &mreq, sizeof(mreq))) {
-		smclog(LOG_ERR, "Failed joining group %s: %s", MC_ALL_ROUTERS, strerror(errno));
-		return -1;
-	}
-
-	val = 1;
-	rc = setsockopt(sd, IPPROTO_IP, IP_MULTICAST_TTL, &val, sizeof(val));
-	if (rc < 0) {
-		smclog(LOG_ERR, "Cannot set TTL: %s", strerror(errno));
-		socket_close(sd);
-		return -1;
-	}
-
-	loop = 0;
-	rc = setsockopt(sd, IPPROTO_IP, IP_MULTICAST_LOOP, &loop, sizeof(loop));
-	if (rc < 0) {
-		smclog(LOG_ERR, "Cannot disable MC loop: %s", strerror(errno));
-		socket_close(sd);
-		return -1;
-	}
-
-	rc = setsockopt(sd, IPPROTO_IP, IP_OPTIONS, &ra, sizeof(ra));
-	if (rc < 0) {
-		smclog(LOG_ERR, "Cannot set IP OPTIONS: %s", strerror(errno));
-		socket_close(sd);
-		return -1;
-	}
-
-	return sd;
-}
-
-static int inet_close(int sd)
-{
-	return  inet_send(sd, IGMP_MRDISC_TERM, 0) ||
-		socket_close(sd);
-}
-
-static void announce(struct ifsock *entry)
-{
-	if (!entry)
+	if (!iface)
 		return;
 
-	smclog(LOG_DEBUG, "Sending mrdisc announcement on %s", entry->ifname);
-	if (inet_send(entry->sd, IGMP_MRDISC_ANNOUNCE, interval)) {
-		if (ENETUNREACH == errno || ENETDOWN == errno)
-			return;	/* Link down, ignore. */
+	smclog(LOG_DEBUG, "Sending mrdisc announcement on %s", iface->ifname);
+	if (mrd_send(iface, entry->family, ADVERT)) {
+		/* no address yet, or link down */
+		if (errno == EADDRNOTAVAIL || errno == ENETUNREACH || errno == ENETDOWN)
+			return;
 
-		smclog(LOG_WARNING, "Failed sending IGMP control message 0x%x on %s, error %d: %s",
-		       IGMP_MRDISC_ANNOUNCE, entry->ifname, errno, strerror(errno));
+		smclog(LOG_WARNING, "Failed sending mrdisc announcement on %s: %s",
+		       iface->ifname, strerror(errno));
 	}
+}
+
+static void announce_all(void *arg)
+{
+	struct mrd *entry;
+
+	(void)arg;
+	LIST_FOREACH(entry, &mrd_list, link)
+		announce(entry);
+}
+
+/* Solicitations are sent to All-Routers, join to receive them */
+static int join(struct iface *iface, int family, int sd, int cmd)
+{
+	struct mcgroup mcg = { .iface = iface };
+
+	inet_str2addr(family == AF_INET6 ? "ff02::2" : "224.0.0.2", &mcg.group);
+	inet_anyaddr(family, &mcg.source);
+
+	return kern_join_leave(sd, cmd, &mcg);
 }
 
 int mrdisc_init(int period)
 {
 	interval = period;
-	if (timer_add(interval, mrdisc_send, NULL) < 0 && errno != EEXIST) {
+	if (timer_add(interval, announce_all, NULL) < 0 && errno != EEXIST) {
 		smclog(LOG_ERR, "Failed starting mrdisc announcement timer.");
 		return -1;
 	}
@@ -234,94 +153,114 @@ int mrdisc_init(int period)
 	return 0;
 }
 
-int mrdisc_exit(void)
-{
-	struct ifsock *entry, *tmp;
-
-	LIST_FOREACH_SAFE(entry, &ifsock_list, link, tmp) {
-		inet_close(entry->sd);
-		LIST_REMOVE(entry, link);
-		free(entry);
-	}
-
-	return 0;
-}
-
 /*
- * Register possible interface for mrdisc
+ * Start announcing @family on @iface, unless already.
  */
-int mrdisc_register(char *ifname, short vif)
+int mrdisc_register(struct iface *iface, int family)
 {
-	struct ifsock *entry;
+	struct mrd *entry;
 
-	LIST_FOREACH(entry, &ifsock_list, link) {
-		if (!strcmp(entry->ifname, ifname))
-			goto reload;
-	}
+	if (find(iface->ifindex, family))
+		return 0;
 
-	entry = malloc(sizeof(*entry));
+	entry = calloc(1, sizeof(*entry));
 	if (!entry) {
 		smclog(LOG_ERR, "Out of memory in %s()", __func__);
 		return -1;
 	}
 
-	entry->vif = vif;
-	strlcpy(entry->ifname, ifname, sizeof(entry->ifname));
-	LIST_INSERT_HEAD(&ifsock_list, entry, link);
+	entry->ifindex = iface->ifindex;
+	entry->family  = family;
+	entry->sd      = socket_create(family, SOCK_DGRAM, 0, NULL, NULL);
+	if (entry->sd < 0 || join(iface, family, entry->sd, 1))
+		smclog(LOG_WARNING, "No mrdisc solicitations on %s, announcing only", iface->ifname);
 
-	entry->sd = inet_open(entry->ifname);
-	if (entry->sd < 0)
-		return -1;
-reload:
+	LIST_INSERT_HEAD(&mrd_list, entry, link);
 	announce(entry);
+
 	return 0;
 }
 
 /*
- * Unregister mrdisc interface, regardless of refcnt
+ * Stop announcing @family on @iface, with a termination message.
  */
-int mrdisc_deregister(short vif)
+int mrdisc_deregister(struct iface *iface, int family)
 {
-	struct ifsock *entry;
+	struct mrd *entry;
 
-	LIST_FOREACH(entry, &ifsock_list, link) {
-		if (entry->vif != vif)
-			continue;
-
-		inet_close(entry->sd);
-		LIST_REMOVE(entry, link);
-		free(entry);
+	entry = find(iface->ifindex, family);
+	if (!entry)
 		return 0;
+
+	mrd_send(iface, family, TERM);
+	if (entry->sd >= 0) {
+		join(iface, family, entry->sd, 0);
+		socket_close(entry->sd);
 	}
+
+	LIST_REMOVE(entry, link);
+	free(entry);
 
 	return 0;
 }
 
-void mrdisc_send(void *arg)
+/* Terminate on all interfaces, before the mrouted sockets close */
+void mrdisc_exit(void)
 {
-	struct ifsock *entry;
+	struct mrd *entry, *tmp;
 
-	(void)arg;
-	LIST_FOREACH(entry, &ifsock_list, link)
-		announce(entry);
+	LIST_FOREACH_SAFE(entry, &mrd_list, link, tmp) {
+		struct iface *iface = iface_find(entry->ifindex);
+
+		if (iface)
+			mrdisc_deregister(iface, entry->family);
+	}
 }
 
-void mrdisc_recv(int sd, void *arg)
+/* Answer a solicitation, at most once a second */
+static void solicited(int ifindex, int family)
 {
-	struct ifsock *entry;
+	struct mrd *entry = find(ifindex, family);
+	struct timespec now;
 
-	(void)arg;
-
-	/* Verify we are reading from an active socket */
-	entry = find(sd);
-	if (!entry) {
-		smclog(LOG_WARNING, "Bug in mrdisc, received frame on unknown socket %d", sd);
+	if (!entry)
 		return;
-	}
 
-	/* Only do a "dummy" read on inactive interfaces */
-	if (inet_recv(sd, interval))
-		smclog(LOG_WARNING, "Failed receiving IGMP control message from %s", entry->ifname);
+	clock_gettime(CLOCK_MONOTONIC, &now);
+	if (entry->replied == now.tv_sec)
+		return;
+	entry->replied = now.tv_sec;
+
+	smclog(LOG_DEBUG, "Received mrdisc solicitation");
+	announce(entry);
+}
+
+/* An IGMP packet from the mrouted socket, IP header included */
+void mrdisc_recv(int ifindex, const uint8_t *buf, size_t len)
+{
+	const struct ip *ip = (const struct ip *)buf;
+	size_t hlen;
+
+	if (len < sizeof(*ip))
+		return;
+
+	hlen = ip->ip_hl << 2;
+	if (hlen < sizeof(*ip) || len < hlen + 4)
+		return;
+
+	if (buf[hlen] != MRD_IGMP + SOLICIT || inet_cksum(buf + hlen, len - hlen))
+		return;
+
+	solicited(ifindex, AF_INET);
+}
+
+/* An ICMPv6 message from the mrouted socket, checksum verified by the kernel */
+void mrdisc_recv6(int ifindex, const uint8_t *buf, size_t len)
+{
+	if (len < 4 || buf[0] != MRD_ICMP6 + SOLICIT)
+		return;
+
+	solicited(ifindex, AF_INET6);
 }
 
 /**

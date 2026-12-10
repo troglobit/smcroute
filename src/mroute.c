@@ -90,6 +90,7 @@ static void handle_nocache4(int sd, void *arg)
 
 	ip = (struct ip *)tmp;
 	if (ip->ip_p == IPPROTO_IGMP) {
+		mrdisc_recv(rx.ifindex, (uint8_t *)tmp, result);
 		igmp_recv(rx.ifindex, (uint8_t *)tmp, result);
 		return;
 	}
@@ -240,6 +241,15 @@ static void mroute4_disable(void)
 	}
 }
 
+/* Start or stop mrdisc on @iface as its phyint flag says */
+static int mrdisc_sync(struct iface *iface, int family)
+{
+	if (iface->mrdisc)
+		return mrdisc_register(iface, family);
+
+	return mrdisc_deregister(iface, family);
+}
+
 /* Create a virtual interface from @iface so it can be used for IPv4 multicast routing. */
 static int mroute4_add_vif(struct iface *iface)
 {
@@ -260,7 +270,7 @@ static int mroute4_add_vif(struct iface *iface)
 
 		case EEXIST:
 			smclog(LOG_DEBUG, "Interface %s already has VIF %d.", iface->ifname, iface->vif);
-			return 0;
+			return mrdisc_sync(iface, AF_INET);
 
 		default:
 			break;
@@ -270,19 +280,14 @@ static int mroute4_add_vif(struct iface *iface)
 		return -1;
 	}
 
-	if (iface->mrdisc)
-		return mrdisc_register(iface->ifname, iface->vif);
-
-	return mrdisc_deregister(iface->vif);
+	return mrdisc_sync(iface, AF_INET);
 }
 
 static int mroute4_del_vif(struct iface *iface)
 {
 	int rc = 0;
 
-	if (iface->mrdisc)
-		rc = mrdisc_deregister(iface->vif);
-
+	mrdisc_deregister(iface, AF_INET);
 	if (iface->vif == ALL_VIFS)
 		return 0;
 
@@ -725,6 +730,7 @@ static void handle_nocache6(int sd, void *arg)
 	 */
 	im6 = (struct mrt6msg *)tmp;
 	if (result > 0 && im6->im6_mbz != 0) {
+		mrdisc_recv6(rx.ifindex, (uint8_t *)tmp, result);
 		mld_recv(rx.ifindex, &rx.src, rx.hlim, (uint8_t *)tmp, result);
 		return;
 	}
@@ -881,7 +887,7 @@ static int mroute6_add_mif(struct iface *iface)
 
 		case EEXIST:
 			smclog(LOG_DEBUG, "Interface %s already has MIF %d.", iface->ifname, iface->mif);
-			return 0;
+			return mrdisc_sync(iface, AF_INET6);
 
 		default:
 			break;
@@ -892,13 +898,14 @@ static int mroute6_add_mif(struct iface *iface)
 		return -1;
 	}
 
-	return 0;
+	return mrdisc_sync(iface, AF_INET6);
 }
 
 static int mroute6_del_mif(struct iface *iface)
 {
 	int rc = 0;
 
+	mrdisc_deregister(iface, AF_INET6);
 	if (iface->mif == ALL_VIFS)
 		return 0;
 

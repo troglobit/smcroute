@@ -56,7 +56,7 @@ AC_CHECK_SIN_LEN()
 
 # Check user options
 AC_ARG_ENABLE([mrdisc],
-	AS_HELP_STRING([--enable-mrdisc], [enable IPv4 multicast router discovery]))
+	AS_HELP_STRING([--disable-mrdisc], [disable multicast router discovery, RFC 4286]))
 AC_ARG_ENABLE(test,
         [AS_HELP_STRING([--enable-test], [enable tests, requries unshare, tshark, etc.])],
         [ac_enable_test="$enableval"],
@@ -90,9 +90,9 @@ AC_CHECK_HEADERS([arpa/inet.h fcntl.h glob.h ifaddrs.h libutil.h limits.h linux/
 ])
 
 # Build w/ mrdisc support?
-AS_IF([test "x$enable_mrdisc" = "xyes"],
-    AC_DEFINE([ENABLE_MRDISC], 1, [Enable IPv4 multicast router discovery protocol]),
-    enable_mrdisc=no)
+AS_IF([test "x$enable_mrdisc" != "xno"], [
+    enable_mrdisc=yes
+    AC_DEFINE([ENABLE_MRDISC], 1, [Enable multicast router discovery, RFC 4286])])
 AM_CONDITIONAL([USE_MRDISC], [test "x$enable_mrdisc" = "xyes"])
 
 # Build w/ IGMP/MLD proxy support?

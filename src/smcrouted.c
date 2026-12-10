@@ -80,6 +80,7 @@ static void clean(void)
 	timer_exit();
 	ifevent_exit();
 	proxy_exit();
+	mrdisc_exit();
 	mroute_exit();
 	mcgroup_exit();
 	ipc_exit();

@@ -153,9 +153,9 @@ instances, using multiple routing tables, on Linux.
 Set log level: none, err, notice, info, debug.  Default is notice.
 .It Fl m Ar SEC
 Modify Multicast Router Discovery (mrdisc) announcement interval.
-Default 20 sec.  This option is only available when
+Default 20 sec, RFC4286.  Not available when
 .Nm
-is built with mrdisc support (Linux, and IPv4, only). RFC4286.
+is built without mrdisc support.
 .It Fl n
 Run daemon in foreground, do not detach from controlling terminal
 .It Fl N

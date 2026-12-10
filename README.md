@@ -62,8 +62,7 @@ error messages and their fixes are collected in [TROUBLESHOOTING.md][1].
 Features
 --------
 
-All features, except [mrdisc][], are supported for both IPv4 and IPv6.
-Please note, some features may not be available on systems other than
+All features are supported for both IPv4 and IPv6.  Please note, some features may not be available on systems other than
 Linux.  E.g., FreeBSD does not have SSM group join support.
 
   - Configuration file support, `/etc/smcroute.conf`
@@ -74,7 +73,7 @@ Linux.  E.g., FreeBSD does not have SSM group join support.
     routing, including support for `(*,G/LEN)` and `(S/LEN,G/LEN)`
   - IGMP/MLD proxying, [RFC4605][], as a replacement for igmpproxy and
     mcproxy, including source-specific multicast (SSM) through the proxy
-  - Optional built-in [mrdisc][] support for IPv4, [RFC4286][]
+  - Multicast router discovery, [mrdisc][], [RFC4286][]
   - Support for multiple routing tables on Linux
   - Client to add/remove routes, join/leave groups, and built-in support
     to show both routes and joined groups
@@ -353,13 +352,11 @@ Multicast Router Discovery
 --------------------------
 
 Another interesting feature is multicast router discovery, [mrdisc][],
-described in [RFC4286][].  This feature is disabled by default, enable
-with `configure --enable-mrdisc`.  When enabled it periodically sends
-out an IGMP message on inbound interfaces¹ to alert switches to open up
-multicast in that direction.  Not many managed switches have support for
-this yet.
-
-> **Note:** [mrdisc][] only works on Linux due to `SO_BINDTODEVICE`.
+described in [RFC4286][].  It periodically sends an advertisement, an
+IGMP and an ICMPv6 message, on inbound interfaces¹ to alert switches to
+open up multicast in that direction, and answers solicitations from
+them.  The Linux bridge and some managed switches support it.  To build
+without it, use `configure --disable-mrdisc`.
 
 ____  
 ¹ Notice the `mrdisc` flag to the above `phyint eth0` directive, which

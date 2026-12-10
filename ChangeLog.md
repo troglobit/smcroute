@@ -33,6 +33,11 @@ All notable changes to the project are documented in this file.
   each proxy downstream interface, also as JSON
 - The `-e` script is also called with `join` and `leave` for proxy
   memberships, with `$iface` and `$group` set
+- Multicast router discovery, RFC 4286, is built by default, also for
+  IPv6 and on the BSDs.  It now answers solicitations for IPv6 as well,
+  at most once a second, and sends a termination message when stopped.
+  Use `--disable-mrdisc` to build without it; `--enable-mrdisc` is
+  still accepted
 - New configure option `--disable-proxy`
 
 ### Fixes
