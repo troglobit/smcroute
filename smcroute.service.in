@@ -1,5 +1,5 @@
 [Unit]
-Description=Static multicast routing daemon
+Description=Simple multicast routing daemon
 Documentation=man:smcrouted
 Documentation=man:smcroute.conf
 Documentation=man:smcroutectl

@@ -1,4 +1,4 @@
-/* Static multicast routing daemon
+/* Simple multicast routing daemon
  *
  * Copyright (C) 2011-2026  Joachim Wiberg <troglobit@gmail.com>
  *

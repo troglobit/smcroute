@@ -1,4 +1,4 @@
-## SMCRoute - A static multicast routing tool             -*-Makefile-*-
+## SMCRoute - A simple multicast routing tool             -*-Makefile-*-
 ACLOCAL_AMFLAGS         = -I m4
 SUBDIRS                 = man src
 DISTCLEANFILES		= *~ DEADJOE semantic.cache *.gdb *.elf core core.* *.d

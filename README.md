@@ -1,4 +1,4 @@
-<div align="center"><img src="doc/wordmark.svg" width="560" alt="SMCRoute - A static multicast routing daemon">
+<div align="center"><img src="doc/wordmark.svg" width="560" alt="SMCRoute - A simple multicast routing daemon">
 
 [![License Badge][]][License] [![GitHub Status][]][GitHub] [![Coverity Status][]][Coverity Scan]
 </div>
@@ -30,7 +30,7 @@ Table of Contents
 About
 -----
 
-SMCRoute is a static multicast routing daemon providing fine grained
+SMCRoute is a simple multicast routing daemon providing fine grained
 control over the multicast forwarding cache (MFC) in the UNIX kernel.
 Both IPv4 and IPv6 are fully supported.
 
