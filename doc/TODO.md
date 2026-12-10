@@ -16,73 +16,6 @@ needs to invoke `iface_update()` and `pending_drain()` — same as the
 Linux side.
 
 
-Tests must have uniquely named netns (if any)
----------------------------------------------
-
-I've had to rename the R1/R2 netns used in test/gre.sh, because it turns
-out these names are shared when we run in the unshare and gre.sh's names
-clashed with multi.sh's.  I.e., they were stomping hard on each other's
-toes and often the gre.sh test completed before multi.sh, thus causing
-the latter to lose both R1 and R2 and the test failed (of course).
-
-We may be able to work around this by running each test in its own root
-netns.  Something that could be set up by lib.sh.  I have not verified
-this yet, hence this TODO.
-
-
-Add support for WRONGVIF, somehow
----------------------------------
-
-When an (S,G) for an already installed kernel MFC route suddenly appears
-on another inbound interface, the kernel sends a WRONGVIF upcall message
-to smcrouted.  Currently we don't act on it, mostly because there is no
-clear idea how to deal with such cases from a small routing daemon that
-knows nothing of the rest of the layer-3 topology (which may have been
-reconfigured due to link loss by, e.g. OSPF).  It can be a valid change
-of inbound interface, or looped back traffic that we don't want.
-
-For now, users are recommended to install multiast snooping switches on
-their outbound interfaces, and/or leverage to `phyint foo ttl-threshold`
-setting to prevent already routed multicast from being looped back.
-
-One idea is to delegate the behavior to our external script facility.
-
-
-Investigate why MIF thresholds don't seem to work on Linux 5.11.0
-------------------------------------------------------------------
-
-Here smcrouted has managed to set the TTL thresholds of three OIFs to
-values != 1, but the kernel still lists all of them as `:1`.  See test
-`reload6.sh`
-
-    Group                            Origin                           Iif      Pkts  Bytes     Wrong  Oifs
-    ff2e:0000:0000:0000:0000:0000:0000:0042 fc00:0000:0000:0000:0000:0000:0000:0001 0          0        0        0  2:1    4:1    5:1
-
-
-Possibly Exit with Error if Multicast Socket is Busy
-----------------------------------------------------
-
-Currently we only log this state and then continue.  Not sure what is
-the best approach, but everything read from a .conf will fail so not
-much point really continuing?
-
-    smcroute[2359]: IPv4 multicast routing API already in use: Address in use
-
-Proposal: exit with error if either mrouting socket is busy.
-          We need to consider this a configuration error.
-
-
-Support for (re-)enumerating VIFs at runtime
---------------------------------------------
-
-Currently the `-t SEC` startup delay option has to be used if not all
-interfaces are available when `smcrouted` starts.  Commonly a problem at
-boot, but also if adding a pluggable interface (PCMCIA/USB) at runtime.
-
-Hence, it would be a great addition to SMCRoute if new interface VIF/MIF
-mappings could be at least added at runtime.
-
-
 Support for filtering based on source ADDRESS/LEN
 -------------------------------------------------
 
@@ -114,10 +47,6 @@ and mcproxy do for most setups.  Left for later:
     with a set of groups; a `proxy` directive mapping group ranges to
     upstreams would be the natural syntax, with `proxy_oifs()` picking
     the upstream per entry instead of the global `upstream`
-  - Allow/deny lists per downstream interface, to keep e.g. SSDP from
-    being forwarded upstream.  Filter at report ingress, before the
-    membership is created, so forwarding and the upstream subscription
-    agree
   - The IGMP/MLD version to start querying with is always the latest,
     with fallback per link and per group when older hosts appear.  A
     per-interface `phyint` option, `igmpv2`/`mldv1`, would let hosts
