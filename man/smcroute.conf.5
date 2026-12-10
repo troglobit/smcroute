@@ -186,7 +186,8 @@ consider it to be routed.  The default value (1) means a TTL of 2 or
 higher is needed for a frame to be forwarded to the routing stack,
 otherwise it is considered link-local.  See
 .Xr smcrouted 8
-for more information on multicast scoping.
+for more information on multicast scoping.  IPv4 only on Linux, where
+the IPv6 multicast routing API has no threshold per outbound interface.
 .Pp
 .Cm query-interval
 overrides
