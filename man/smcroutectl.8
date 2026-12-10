@@ -8,7 +8,7 @@
 .Xr smcrouted 8
 .Sh SYNOPSIS
 .Nm smcroutectl
-.Op Fl bdptv
+.Op Fl bdjptv
 .Op Fl i Ar NAME
 .Op Fl u Ar FILE
 .Op Ar COMMAND
@@ -48,6 +48,11 @@ $ sudo smcroutectl -b <<-EOF
 .Ed
 .It Fl d
 Enable detailed output in show commands.
+.It Fl j
+JSON output in show commands.  Routes in the kernel list their packet
+and byte counters, interfaces their
+.Cm phyint
+settings.
 .It Fl i Ar NAME
 Connect to an
 .Nm smcrouted

@@ -31,6 +31,8 @@ All notable changes to the project are documented in this file.
   interface on it.  `topology-query off` disables it.  Linux only
 - Add `smcroutectl show querier`, the IGMP and MLD querier state of
   each proxy downstream interface, also as JSON
+- `smcroutectl -j show routes` lists packets, bytes and wrong-if for
+  the routes in the kernel
 - The `-e` script is also called with `join` and `leave` for proxy
   memberships, with `$iface` and `$group` set
 - Multicast router discovery, RFC 4286, is built by default, also for

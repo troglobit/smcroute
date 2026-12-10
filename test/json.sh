@@ -67,7 +67,8 @@ check_json "show groups" \
 check_json "show routes" \
 	"$($CTL -j show routes)" \
 	"any(r['group'] == '225.3.3.3' and r['iif'] == 'a1' and r['oifs'] == ['a2'] for r in d['routes']['asm']) \
-	 and any(r['group'] == '225.4.4.4' and r['source'] == '10.0.0.5' for r in d['routes']['ssm'])"
+	 and any(r['group'] == '225.4.4.4' and r['source'] == '10.0.0.5' and r['packets'] == 0 and r['bytes'] == 0 \
+	         and r['wrong-if'] == 0 for r in d['routes']['ssm'])"
 
 if [ -n "$PROXY" ]; then
 	check_json "show members" \

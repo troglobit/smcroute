@@ -1185,8 +1185,17 @@ static int show_mroute_json(int sd, struct mroute *r, int first)
 		sent_oif = 1;
 		iface = iface_outbound_iterator(r, 0);
 	}
-	ipc_send(sd, "]}", 2);
-	return 0;
+
+	if (is_ssm(r)) {
+		struct mroute_stats ms = { 0 };
+
+		kern_stats(r, &ms);
+		snprintf(line, sizeof(line), "],\"packets\":%lu,\"bytes\":%lu,\"wrong-if\":%lu}",
+			 ms.ms_pktcnt, ms.ms_bytecnt, ms.ms_wrong_if);
+	} else
+		strlcpy(line, "]}", sizeof(line));
+
+	return ipc_send(sd, line, strlen(line));
 }
 
 static int show_mroute(int sd, struct mroute *r, int inw, int detail)
