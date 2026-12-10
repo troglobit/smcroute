@@ -72,7 +72,7 @@ check_json "show routes" \
 if [ -n "$PROXY" ]; then
 	check_json "show members" \
 	"$($CTL -j show members)" \
-	"any(i['name'] == 'a2' and i['role'] == 'downstream' and i['igmp_querier'] == '20.0.0.1' for i in d['members']['interfaces']) \
+	"any(i['name'] == 'a2' and i['role'] == 'downstream' and i['igmp-querier'] == '20.0.0.1' for i in d['members']['interfaces']) \
 	 and d['members']['groups'] == []"
 	check_json "show querier" \
 	"$($CTL -j show querier)" \

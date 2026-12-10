@@ -1236,7 +1236,7 @@ static int show_member_json(int sd, struct proxy_iface *pif, struct member *m, t
 	struct source *s;
 	char line[256];
 
-	snprintf(line, sizeof(line), "%s{\"group\":\"%s\",\"iface\":\"%s\",\"mode\":\"%s\","
+	snprintf(line, sizeof(line), "%s{\"group\":\"%s\",\"interface\":\"%s\",\"mode\":\"%s\","
 		 "\"timeout\":%ld,\"sources\":[", first ? "" : ",", inet_addr2str(&m->group, g, sizeof(g)),
 		 pif->iface->ifname, m->exclude ? "exclude" : "include", member_timeout(m, t));
 	if (ipc_send(sd, line, strlen(line)) < 0)
@@ -1264,8 +1264,8 @@ static int show_pif_json(int sd, struct proxy_iface *pif, int first)
 	q = querier_str(pif, AF_INET6, q6, sizeof(q6));
 	snprintf(q6_field, sizeof(q6_field), q ? "\"%s\"" : "null", q);
 
-	snprintf(line, sizeof(line), "%s{\"name\":\"%s\",\"role\":\"%s\",\"igmp_querier\":%s,"
-		 "\"mld_querier\":%s}", first ? "" : ",", pif->iface->ifname, role_str(pif->role),
+	snprintf(line, sizeof(line), "%s{\"name\":\"%s\",\"role\":\"%s\",\"igmp-querier\":%s,"
+		 "\"mld-querier\":%s}", first ? "" : ",", pif->iface->ifname, role_str(pif->role),
 		 q4_field, q6_field);
 
 	return ipc_send(sd, line, strlen(line));
