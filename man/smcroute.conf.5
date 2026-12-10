@@ -376,6 +376,13 @@ and may not work as intended in all use-cases.  Also, depending on
 kernel and CPU load, account for the setup time to detect and install
 the route, expect at least one initial frame to be lost when using (*,G)
 rules.
+.Sh COMPATIBILITY
+.Cm ssmgroup
+from older releases still works.  It is now
+.Cm mgroup
+with a
+.Cm source
+argument.
 .Sh FILES
 .Pa /etc/smcroute.conf ,
 .Pa /etc/smcroute.d/*.conf

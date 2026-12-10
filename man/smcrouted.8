@@ -585,6 +585,18 @@ etc.
 .It 77   Ta EX_NOPERM      Ta Not enough permissions to run
 .It 78   Ta EX_CONFIG      Ta Parse error in configuration file
 .El
+.Sh COMPATIBILITY
+Options from older releases that still work.  Use the current form in
+new setups.
+.Bl -tag -width "-I NAME" -offset indent
+.It Fl I Ar NAME
+Now
+.Fl i Ar NAME .
+.It Fl N
+No longer needed, interfaces are only used when
+.Pa smcroute.conf
+references them.
+.El
 .Sh SEE ALSO
 .Xr smcroute.conf 5 ,
 .Xr smcroutectl 8 ,

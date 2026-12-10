@@ -248,6 +248,17 @@ option to get details for each multicast route.
 .It Nm version
 Show program version and support information.
 .El
+.Sh COMPATIBILITY
+Options and commands from older releases that still work.  Use the
+current form in new scripts.
+.Bl -tag -width "restart" -offset indent
+.It Fl I Ar NAME
+Now
+.Fl i Ar NAME .
+.It Cm restart
+Now
+.Cm reload .
+.El
 .Sh SEE ALSO
 .Xr smcrouted 8 ,
 .Xr smcroute.conf 5
