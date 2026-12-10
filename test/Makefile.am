@@ -1,8 +1,9 @@
-EXTRA_DIST         = adv.sh basic.sh batch.sh bridge.sh contin.sh dyn.sh expire.sh gre.sh ipv6.sh
+EXTRA_DIST         = adv.sh basic.sh batch.sh bridge.sh contin.sh deps.sh dyn.sh expire.sh gre.sh ipv6.sh
 EXTRA_DIST        += include.sh isolated.sh join.sh joinlen.sh json.sh lib.sh
 EXTRA_DIST        += leave.sh lost.sh multi.sh mem.sh mrcache.sh mrdisc.sh overlap.sh pending.sh
 EXTRA_DIST        += poison.sh proxy.sh proxyq.sh querier.sh reload.sh reload6.sh timers.sh topo.sh upstream.sh vlan.sh vrfy.sh wrongvif.sh
 CLEANFILES         = *~ *.trs *.log
+check_SCRIPTS      = check-deps
 TEST_EXTENSIONS    = .sh
 TESTS_ENVIRONMENT  = unshare -mrun --map-auto
 if USE_PROXY
@@ -50,3 +51,8 @@ endif
 TESTS             += vlan.sh
 TESTS             += vrfy.sh
 TESTS             += wrongvif.sh
+
+# Fail early, with a hint, if the tools the tests need are missing
+.PHONY: check-deps
+check-deps:
+	@$(srcdir)/deps.sh

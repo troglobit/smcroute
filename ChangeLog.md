@@ -38,6 +38,9 @@ All notable changes to the project are documented in this file.
   at most once a second, and sends a termination message when stopped.
   Use `--disable-mrdisc` to build without it; `--enable-mrdisc` is
   still accepted
+- The tests are built by default on Linux, `--disable-test` leaves
+  them out.  `make check` first checks that the tools they need are
+  installed
 - New configure option `--disable-proxy`
 
 ### Fixes

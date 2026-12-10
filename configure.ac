@@ -58,9 +58,9 @@ AC_CHECK_SIN_LEN()
 AC_ARG_ENABLE([mrdisc],
 	AS_HELP_STRING([--disable-mrdisc], [disable multicast router discovery, RFC 4286]))
 AC_ARG_ENABLE(test,
-        [AS_HELP_STRING([--enable-test], [enable tests, requries unshare, tshark, etc.])],
+        [AS_HELP_STRING([--disable-test], [disable tests, they require Linux, unshare, tshark, etc.])],
         [ac_enable_test="$enableval"],
-	[ac_enable_test="no"])
+	[ac_enable_test="auto"])
 AC_ARG_ENABLE([ipv6],
 	AS_HELP_STRING([--disable-ipv6], [disable IPv6 support]))
 AC_ARG_ENABLE([proxy],
@@ -178,6 +178,9 @@ AS_IF([test "x$with_libcap" != "xno" -a "x$ac_cv_header_sys_capability_h" = "xye
 	AC_DEFINE([ENABLE_LIBCAP], [], [Define to enable support for libcap.])])
 AM_CONDITIONAL(USE_LIBCAP, [test "x$with_libcap" != "xno" -a "x$ac_cv_header_sys_capability_h" = "xyes"])
 
+# The tests need Linux network namespaces
+AS_IF([test "x$ac_enable_test" = "xauto"], [
+	AS_CASE([$host_os], [linux*], [ac_enable_test=yes], [ac_enable_test=no])])
 AM_CONDITIONAL([ENABLE_TEST], [test "x$ac_enable_test" != "xno"])
 
 # Mac OS does not (yet) support SOCK_CLOEXEC

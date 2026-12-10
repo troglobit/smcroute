@@ -1,15 +1,24 @@
 Module Tests
 ============
 
-The following tests verify fundamental functionality of SMCRoute when
-`configure --enable-test`.  Required tools to be installed and available
-in `$PATH`:
+The following tests verify fundamental functionality of SMCRoute.  They
+are built by default on Linux, use `configure --disable-test` to leave
+them out.  Required tools to be installed and available in `$PATH`:
 
+  - `unshare` and `nsenter` (util-linux package)
   - `ip` and `bridge` (iproute2 package, not the BusyBox variants)
-  - `iptables`, for the 1:1 NAT test
   - `ping`
   - `tshark` (because `tcpdump -w foo.pcap` doesn't work in an unshare)
+
+Without the following, the tests that use them are skipped:
+
+  - `mreceive`, from [mtools][], for the proxy and querier tests
+  - `python3`, for the JSON and mrdisc tests
+  - `iptables`, for the 1:1 NAT test
   - `valgrind`, for the memleak test
+
+`make check` starts with `deps.sh`, which stops with a hint when a
+required tool is missing and lists the optional ones that are.
 
 > [!IMPORTANT]
 > One of the tests makes use of `iptables`, which may not work in an
@@ -23,6 +32,12 @@ in `$PATH`:
 >
 >     sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0
 >
+> The tests capture with `tshark` as root in a user namespace, where
+> the file capabilities of `dumpcap` do not apply.  If `deps.sh` says
+> that tshark cannot capture, make `dumpcap` executable by all:
+>
+>     sudo dpkg-reconfigure wireshark-common      # answer No
+>
 > Finally, the GRE test require the `ip_gre.ko` kernel module to be
 > loaded.  If not, the test will be skipped.
 
@@ -35,7 +50,7 @@ To run the tests:
     ~$ sudo modprobe ip_gre      # if you have sudo capabilities
     ~$ cd src/smcroute
     ~/src/smcroute$ ./autogen.sh
-    ~/src/smcroute$ ./configure --enable-test --enable-mrdisc
+    ~/src/smcroute$ ./configure
     ~/src/smcroute$ make -j9
     ~/src/smcroute$ make check
 
@@ -52,6 +67,7 @@ streams "routed by" SMCRoute.
 > the same interface names *and*, most importantly, we may run on a
 > kernel w/o multicast policy routing support!
 
+[mtools]: https://github.com/troglobit/mtools
 [1]: https://github.com/libnet/nemesis
 [2]: https://github.com/troglobit/smcroute/actions/workflows/build.yml
 
