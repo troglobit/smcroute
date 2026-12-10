@@ -1,4 +1,4 @@
-EXTRA_DIST         = adv.sh basic.sh batch.sh bridge.sh contin.sh deps.sh dyn.sh expire.sh gre.sh ipv6.sh
+EXTRA_DIST         = adv.sh basic.sh batch.sh bridge.sh contin.sh deps.sh dyn.sh expire.sh filter.sh gre.sh ipv6.sh
 EXTRA_DIST        += include.sh isolated.sh join.sh joinlen.sh json.sh lib.sh
 EXTRA_DIST        += leave.sh lost.sh multi.sh mem.sh mrcache.sh mrdisc.sh overlap.sh pending.sh
 EXTRA_DIST        += poison.sh proxy.sh proxyq.sh querier.sh reload.sh reload6.sh timers.sh topo.sh upstream.sh vlan.sh vrfy.sh wrongvif.sh
@@ -37,6 +37,7 @@ TESTS             += overlap.sh
 TESTS             += pending.sh
 TESTS             += poison.sh
 if USE_PROXY
+TESTS             += filter.sh
 TESTS             += proxy.sh
 TESTS             += proxyq.sh
 TESTS             += querier.sh

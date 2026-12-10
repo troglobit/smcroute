@@ -176,6 +176,48 @@ done:
 	return rc;
 }
 
+static int conf_mfilter(struct conf *conf, char *iif, char *group, int deny)
+{
+	inet_addr_t grp = { 0 };
+	char *plen;
+	int rc = 0;
+	int len;
+
+	if (!group || deny < 0) {
+		WARN("mfilter: missing %s", group ? "allow or deny" : "group");
+		return 1;
+	}
+
+	plen = strchr(group, '/');
+	if (plen)
+		*plen++ = 0;
+
+	if (inet_str2addr(group, &grp) || !is_multicast(&grp)) {
+		WARN("mfilter: Invalid multicast group: %s", group);
+		return 1;
+	}
+
+	len = inet_max_len(&grp);
+	if (plen) {
+		char *end;
+		long val = strtol(plen, &end, 10);
+
+		if (!*plen || *end || val < 1 || val > len) {
+			WARN("mfilter: Invalid group prefix length (1-%d): %s", len, plen);
+			return 1;
+		}
+		len = val;
+	}
+
+	if (proxy_filter(iif, &grp, len, deny)) {
+		WARN("mfilter: %s", strerror(errno));
+		return 1;
+	}
+	(void)rc;		/* only WARN() sets it */
+
+	return 0;
+}
+
 /* Classify so the user does not need debug logging to see the cause. */
 #define WARN_UNUSABLE_PHYINT(role, ifname) do {				\
 		struct iface *_if = iface_find_by_name(ifname);		\
@@ -353,6 +395,7 @@ static int conf_phyint(struct conf *conf, int enable, char *iif, const struct ph
  *    topology-query <on|off>
  *    router-alert <on|off>
  *    phyint IFNAME <enable|disable> [mrdisc] [upstream|downstream] [proxy-querier] [ttl-threshold <1-255>] [query-interval <1-1024>]
+ *    mfilter  [from IFNAME] <allow|deny> group MCGROUP
  *    mgroup   from IFNAME [source ADDRESS] group MCGROUP
  *    mroute   from IFNAME source ADDRESS   group MCGROUP to IFNAME [IFNAME ...]
  *    include FILEPATTERN
@@ -386,6 +429,7 @@ int conf_parse(struct conf *conf, int do_vifs)
 		char *iif = NULL;
 		char *ttl = NULL;
 		char *interval = NULL;
+		int   deny = -1;
 		char *token;
 		int   timer;
 		glob_t gl;
@@ -402,6 +446,8 @@ int conf_parse(struct conf *conf, int do_vifs)
 					op = MGROUP; /* Compat */
 				} else if (match("mroute", token)) {
 					op = MROUTE;
+				} else if (match("mfilter", token)) {
+					op = MFILTER;
 				} else if (match("phyint", token)) {
 					op = PHYINT;
 					iif = pop_token(&line);
@@ -433,6 +479,10 @@ int conf_parse(struct conf *conf, int do_vifs)
 			} else if (match("to", token)) {
 				while ((oif[num] = pop_token(&line)))
 					num++;
+			} else if (match("allow", token)) {
+				deny = 0;
+			} else if (match("deny", token)) {
+				deny = 1;
 			} else if (match("enable", token)) {
 				enable = 1;
 			} else if (match("disable", token)) {
@@ -452,7 +502,7 @@ int conf_parse(struct conf *conf, int do_vifs)
 			}
 		}
 
-		if (iif && !iface_exist(iif)) {
+		if (iif && op != MFILTER && !iface_exist(iif)) {
 			switch (op) {
 			case MGROUP:
 				pending_add_mgroup(iif, source, group);
@@ -498,6 +548,11 @@ int conf_parse(struct conf *conf, int do_vifs)
 
 		case MROUTE:
 			if (conf_mroute(conf, 1, iif, source, group, oif, num))
+				rc = -1;
+			break;
+
+		case MFILTER:
+			if (conf_mfilter(conf, iif, group, deny))
 				rc = -1;
 			break;
 

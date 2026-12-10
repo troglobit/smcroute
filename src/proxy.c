@@ -120,18 +120,83 @@ struct proxy_iface {
 	TAILQ_HEAD(, member) members;
 };
 
+/* mfilter rule, the longest matching prefix decides */
+struct filter {
+	TAILQ_ENTRY(filter) link;
+	char         ifname[IFNAMSIZ];	/* downstream, wildcard, or "" for all */
+	inet_addr_t  group;
+	int          len;
+	int          deny;
+};
+
 static TAILQ_HEAD(, proxy_iface) pif_list = TAILQ_HEAD_INITIALIZER(pif_list);
+static TAILQ_HEAD(, filter) filter_list = TAILQ_HEAD_INITIALIZER(filter_list);
 static TAILQ_HEAD(, upjoin) upjoin_list = TAILQ_HEAD_INITIALIZER(upjoin_list);
 static struct proxy_iface *upstream;
 
 
 void proxy_conf_reset(void)
 {
+	struct filter *f, *tmp;
 	size_t i;
 
 	for (i = 0; i < NELEMS(settings); i++)
 		settings[i].val = settings[i].def;
 	kern_router_alert(settings[ROUTER_ALERT].val);
+
+	TAILQ_FOREACH_SAFE(f, &filter_list, link, tmp) {
+		TAILQ_REMOVE(&filter_list, f, link);
+		free(f);
+	}
+}
+
+/* Allow or deny memberships for @group/@len on downstream @ifname, NULL for all */
+int proxy_filter(const char *ifname, inet_addr_t *group, int len, int deny)
+{
+	struct filter *f;
+
+	f = calloc(1, sizeof(*f));
+	if (!f) {
+		smclog(LOG_ERR, "Out of memory in %s()", __func__);
+		return -1;
+	}
+
+	if (ifname)
+		strlcpy(f->ifname, ifname, sizeof(f->ifname));
+	f->group = inet_netaddr(group, len);
+	f->len   = len;
+	f->deny  = deny;
+	TAILQ_INSERT_TAIL(&filter_list, f, link);
+
+	return 0;
+}
+
+/* A rule naming the interface beats one of the same length for all */
+static int allowed(struct iface *iface, inet_addr_t *group)
+{
+	struct filter *f, *best = NULL;
+
+	TAILQ_FOREACH(f, &filter_list, link) {
+		inet_addr_t net;
+
+		if (f->group.ss_family != group->ss_family)
+			continue;
+		if (f->ifname[0] && !ifname_match(f->ifname, iface->ifname))
+			continue;
+
+		net = inet_netaddr(group, f->len);
+		if (inet_addr_cmp(&net, &f->group))
+			continue;
+
+		if (best && f->len < best->len)
+			continue;
+		if (best && f->len == best->len && !(f->ifname[0] && !best->ifname[0]))
+			continue;
+
+		best = f;
+	}
+
+	return !best || !best->deny;
 }
 
 /* Returns 0 if @keyword is not a setting, 1 when set, -1 when @arg is out of range */
@@ -638,6 +703,8 @@ int proxy_oifs(struct mroute *kern)
 	in = pif_find(iface_find_by_inbound(kern));
 	if (!in)
 		return 0;
+	if (in->role == PROXY_DOWNSTREAM && !allowed(in->iface, &kern->group))
+		return 0;
 
 	TAILQ_FOREACH(pif, &pif_list, link) {
 		vifi_t vif;
@@ -994,6 +1061,8 @@ static struct proxy_iface *downstream(struct iface *iface, inet_addr_t *group)
 	if (!pif || pif->role != PROXY_DOWNSTREAM)
 		return NULL;
 	if (is_linklocal_mcast(group))
+		return NULL;
+	if (!allowed(iface, group))
 		return NULL;
 
 	return pif;
@@ -1418,6 +1487,34 @@ int proxy_show_querier(int sd, enum show_mode mode)
 		ipc_send(sd, "]}\n", 3);
 
 	return 0;
+}
+
+/* Drop the memberships and routes a reloaded smcroute.conf no longer allows */
+void proxy_reload_end(void)
+{
+	struct proxy_iface *pif;
+	int changed = 0;
+
+	TAILQ_FOREACH(pif, &pif_list, link) {
+		struct member *m, *tmp;
+
+		TAILQ_FOREACH_SAFE(m, &pif->members, link, tmp) {
+			char g[INET_ADDRSTR_LEN];
+
+			if (allowed(pif->iface, &m->group))
+				continue;
+
+			smclog(LOG_INFO, "Membership for %s on %s denied by mfilter",
+			       inet_addr2str(&m->group, g, sizeof(g)), pif->iface->ifname);
+			script_member("leave", pif->iface->ifname, &m->group);
+			member_del(pif, m);
+			changed = 1;
+		}
+	}
+
+	if (changed)
+		upstream_sync(NULL);
+	mroute_update_group(NULL);
 }
 
 void proxy_exit(void)

@@ -211,6 +211,39 @@ or, if
 is used, first in a file named,
 .Pa 00-phyint.conf ,
 or similar.
+.It Cm mfilter Oo Cm from Ar IFNAME Oc Cm allow | Cm deny Cm group Ar GROUP[/LEN]
+Allow or deny the group, or range of groups, in IGMP/MLD proxying.
+Memberships for a denied group are not learned from the hosts on
+.Cm downstream
+interface
+.Ar IFNAME ,
+on any downstream interface when
+.Cm from
+is left out, so the group is not subscribed to on the upstream
+interface.  What the hosts there send to the group is not forwarded
+either.  Use it to keep, e.g., SSDP and other site-local groups from
+leaking upstream:
+.Bd -literal -offset indent
+mfilter deny group 239.255.255.250
+.Ed
+.Pp
+The rule with the longest matching prefix decides, so the order of the
+rules does not matter.  Of two rules with the same prefix length, one
+.Cm from
+an interface goes before one for all interfaces.  A group no rule
+matches is allowed.  To allow only a few groups:
+.Bd -literal -offset indent
+mfilter           deny  group 224.0.0.0/4
+mfilter from lan0 allow group 239.1.0.0/16
+.Ed
+.Pp
+.Ar IFNAME
+can be an interface wildcard, and need not exist yet.  On reload,
+memberships that are no longer allowed are dropped at once.  Static
+.Cm mroute
+and
+.Cm mgroup
+directives are not affected.
 .It Cm mgroup from Ar IIF Oo Cm source Ar SOURCE[/LEN] Oc Cm group Ar GROUP[/LEN]
 Join a multicast group, with optional prefix length, on a given inbound
 interface (IIF).  The source address is optional, but if given a source
@@ -319,6 +352,7 @@ etc.  Wildcards are available for inbound interfaces.
 #   topology-query <on|off>
 #   router-alert <on|off>
 #   phyint IFNAME <enable|disable> [mrdisc] [upstream|downstream] [proxy-querier] [ttl-threshold <1-255>] [query-interval <1-1024>]
+#   mfilter [from IFNAME] <allow|deny> group GROUP[/LEN]
 #   mgroup from IIF [source ADDR[/LEN]] group GROUP[/LEN]
 #   mroute from IIF [source ADDR[/LEN]] group GROUP[/LEN] to OIF [OIF ...]
 #   include /path/to/*.conf
@@ -359,6 +393,9 @@ mroute from eth0 group 225.0.0.0/24 to eth1 eth2
 # then subscribed to on wan0 and forwarded to lan0.
 phyint wan0 enable upstream
 phyint lan0 enable downstream
+
+# Keep SSDP on the LAN, the longest matching prefix decides.
+mfilter deny group 239.255.255.250
 
 # Include any snippet in /etc/smcroute.d/, but please remember that
 # all phyint statements must be read first.

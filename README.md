@@ -120,6 +120,14 @@ lists the memberships, with `-d` the proxy interfaces and their
 elected queriers, and the querier state per interface and protocol.
 JSON output with `-j`.
 
+Groups can be kept out of the proxy with `mfilter`, e.g., SSDP:
+
+    mfilter deny group 239.255.255.250
+
+The longest matching prefix decides, so a `deny` for 224.0.0.0/4 with
+an `allow` for a smaller range lets only that range through.  A rule
+can be limited to one downstream with `from IFNAME`.
+
 Usage
 -----
 

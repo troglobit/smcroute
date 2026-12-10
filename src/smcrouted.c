@@ -102,6 +102,7 @@ void reload(void)
 
 	mroute_reload_end();
 	mcgroup_reload_end();
+	proxy_reload_end();
 
 	/* Acknowledge client SIGHUP/reload */
 	notify_ready(NULL, uid, gid);

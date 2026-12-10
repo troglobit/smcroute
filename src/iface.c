@@ -315,6 +315,17 @@ int ifname_is_wildcard(const char *ifname)
 	return (ifname && ifname[0] && ifname[strlen(ifname) - 1] == '+');
 }
 
+/* Does @ifname match @pattern, an interface name or wildcard? */
+int ifname_match(const char *pattern, const char *ifname)
+{
+	size_t len = UINT_MAX;
+
+	if (ifname_is_wildcard(pattern))
+		len = strlen(pattern) - 1;
+
+	return !strncmp(pattern, ifname, len);
+}
+
 /**
  * iface_match_by_name - Find matching interfaces by name pattern
  * @ifname: Interface name pattern
@@ -330,18 +341,13 @@ int ifname_is_wildcard(const char *ifname)
  */
 struct iface *iface_match_by_name(const char *ifname, int reload, struct ifmatch *state)
 {
-	unsigned int match_len = UINT_MAX;
-
 	if (!ifname)
 		return NULL;
-
-	if (ifname_is_wildcard(ifname))
-		match_len = strlen(ifname) - 1;
 
 	while (state->iface != TAILQ_END(&iface_list)) {
 		struct iface *iface = state->iface;
 
-		if (!strncmp(ifname, iface->ifname, match_len)) {
+		if (ifname_match(ifname, iface->ifname)) {
 			if (reload || !iface->unused) {
 				state->iface = TAILQ_NEXT(iface, link);
 				state->match_count++;
