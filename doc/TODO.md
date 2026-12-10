@@ -16,25 +16,6 @@ needs to invoke `iface_update()` and `pending_drain()` — same as the
 Linux side.
 
 
-Refactor MRDISC Support
------------------------
-
-The current MRDISC implementation is fragile (see issue #175 for an
-example), and it also does not work on non-Linux systems.  So the
-implementation really needs to be refactored, not just for this but also
-for adding IPv6 support (below).
-
-
-Add Support for IPv6 MRDISC
----------------------------
-
-[RFC4286][1] details both IPv4 and IPv6, which should not be problem
-to support in SMCRoute.  Anyone with Wireshark and a bit of patience
-could add it.  Your patch is welcome! :)
-
-[1]: https://datatracker.ietf.org/doc/html/rfc4286
-
-
 Tests must have uniquely named netns (if any)
 ---------------------------------------------
 
@@ -145,8 +126,6 @@ and mcproxy do for most setups.  Left for later:
     the elected querier's QQI and QRV from the QQIC and QRV fields of
     its queries, `proxy_query()` gets the whole query so the fields are
     there to parse
-  - mrdisc, RFC 4286, is IPv4 only; the MLD side of the proxy has the
-    ff02::2 socket for it already
   - Only tested on Linux.  Proxy queries from 0.0.0.0/:: need the Linux
     packet socket, the topology query needs the netlink listener, both
     are left out on other systems.  The receive path uses IP_PKTINFO
