@@ -33,6 +33,8 @@ All notable changes to the project are documented in this file.
   each proxy downstream interface, also as JSON
 - `smcroutectl -j show routes` lists packets, bytes and wrong-if for
   the routes in the kernel
+- `smcroutectl -j show interfaces` lists the `phyint` settings:
+  ttl-threshold, mrdisc, role, proxy-querier and query-interval
 - The `-e` script is also called with `join` and `leave` for proxy
   memberships, with `$iface` and `$group` set
 - Multicast router discovery, RFC 4286, is built by default, also for

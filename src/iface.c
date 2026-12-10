@@ -485,17 +485,27 @@ int iface_show(int sd, enum show_mode mode)
 		ipc_send(sd, open, strlen(open));
 		iface = iface_iterator(1);
 		while (iface) {
-			char vif[12] = "null", mif[12] = "null";
+			char vif[12] = "null", mif[12] = "null", interval[12] = "null";
+			const char *role = "null";
 
 			if (iface->vif < 65535)
 				snprintf(vif, sizeof(vif), "%d", iface->vif);
 			if (iface->mif < 65535)
 				snprintf(mif, sizeof(mif), "%d", iface->mif);
+			if (iface->query_interval)
+				snprintf(interval, sizeof(interval), "%d", iface->query_interval);
+			if (iface->proxy == PROXY_UPSTREAM)
+				role = "\"upstream\"";
+			else if (iface->proxy == PROXY_DOWNSTREAM)
+				role = "\"downstream\"";
 
 			snprintf(line, sizeof(line),
-				 "%s{\"index\":%d,\"name\":\"%s\",\"vif\":%s,\"mif\":%s}",
-				 first ? "" : ",", iface->ifindex,
-				 iface->ifname, vif, mif);
+				 "%s{\"index\":%d,\"name\":\"%s\",\"vif\":%s,\"mif\":%s,"
+				 "\"ttl-threshold\":%d,\"mrdisc\":%s,\"role\":%s,"
+				 "\"proxy-querier\":%s,\"query-interval\":%s}",
+				 first ? "" : ",", iface->ifindex, iface->ifname, vif, mif,
+				 iface->threshold, iface->mrdisc ? "true" : "false", role,
+				 iface->proxy_querier ? "true" : "false", interval);
 			if (ipc_send(sd, line, strlen(line)) < 0)
 				return -1;
 			first = 0;
