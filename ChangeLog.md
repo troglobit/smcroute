@@ -63,6 +63,10 @@ All notable changes to the project are documented in this file.
   and the `-e` script not run at startup, when the kernel had only IPv4
   or only IPv6 multicast routing, e.g., FreeBSD with only `ip_mroute.ko`
   loaded
+- On FreeBSD, with a `(*,G)` route in each direction between two
+  interfaces, the kernel entry moved to the outbound interface and back
+  for every packet.  The kernel loops routed packets back on the
+  outbound interface, which the fix for #143 took for a moved sender
 - The first multicast router advertisement after startup announced the
   default interval, 20 sec, instead of the one set with `-m SEC`
 - Fix #225: stack buffer overflow, and possible daemon crash, when

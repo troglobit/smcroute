@@ -62,6 +62,7 @@ static TAILQ_HEAD(kl, mroute) kern_list = TAILQ_HEAD_INITIALIZER(kern_list);
 static int  mroute4_add_vif    (struct iface *iface);
 static int  mroute_dyn_add     (struct mroute *route);
 static int  mroute_resolve     (struct mroute *route);
+static int  mroute_move        (struct mroute *route);
 static int  is_match           (struct mroute *rule, struct mroute *cand);
 static int  is_exact_match     (struct mroute *rule, struct mroute *cand);
 static void mfc_prune_vif      (int family, int vif);
@@ -144,7 +145,7 @@ static void handle_nocache4(int sd, void *arg)
 		break;
 
 	case IGMPMSG_WRONGVIF:
-		if (mroute_resolve(&mroute) == 0) {
+		if (mroute_move(&mroute) == 0) {
 			smclog(LOG_NOTICE, "Moved (%s,%s) inbound to %s after WRONGVIF",
 			       origin, group, iface->ifname);
 			script_exec(&mroute);
@@ -784,7 +785,7 @@ static void handle_nocache6(int sd, void *arg)
 		break;
 
 	case MRT6MSG_WRONGMIF:
-		if (mroute_resolve(&mroute) == 0) {
+		if (mroute_move(&mroute) == 0) {
 			smclog(LOG_NOTICE, "Moved (%s,%s) inbound to %s after WRONGMIF",
 			       origin, group, iface->ifname);
 			script_exec(&mroute);
@@ -959,6 +960,25 @@ static int mroute_resolve(struct mroute *route)
 
 	mfc_update(kern);
 	return 0;
+}
+
+/*
+ * WRONGVIF/WRONGMIF upcall handler.  The BSDs loop a routed packet back
+ * on its outbound interfaces, where the kernel reports it on the wrong
+ * VIF.  Moving the entry there would stop the flow.
+ */
+static int mroute_move(struct mroute *route)
+{
+#ifndef __linux__
+	struct mroute *kern = mfc_find(route);
+
+	if (kern && kern->ttl[route->inbound]) {
+		errno = EALREADY;
+		return -1;
+	}
+#endif
+
+	return mroute_resolve(route);
 }
 
 /*
