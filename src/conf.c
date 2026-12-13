@@ -477,8 +477,13 @@ int conf_parse(struct conf *conf, int do_vifs)
 			} else if (match("group", token)) {
 				group = pop_token(&line);
 			} else if (match("to", token)) {
-				while ((oif[num] = pop_token(&line)))
-					num++;
+				while ((token = pop_token(&line))) {
+					if (num == (int)NELEMS(oif)) {
+						WARN("Too many outbound interfaces, max %zu", NELEMS(oif));
+						goto next;
+					}
+					oif[num++] = token;
+				}
 			} else if (match("allow", token)) {
 				deny = 0;
 			} else if (match("deny", token)) {
