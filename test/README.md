@@ -8,12 +8,11 @@ them out.  Required tools to be installed and available in `$PATH`:
   - `unshare` and `nsenter` (util-linux package)
   - `ip` and `bridge` (iproute2 package, not the BusyBox variants)
   - `ping`
-  - `tshark` (because `tcpdump -w foo.pcap` doesn't work in an unshare)
+  - `msend`, `mreceive` and `mprobe`, from [mtools][] v3.3 or later
 
 Without the following, the tests that use them are skipped:
 
-  - `mreceive`, from [mtools][], for the proxy and querier tests
-  - `python3`, for the JSON and mrdisc tests
+  - `python3`, for the JSON test
   - `iptables`, for the 1:1 NAT test
   - `valgrind`, for the memleak test
 
@@ -31,12 +30,6 @@ required tool is missing and lists the optional ones that are.
 > see <https://github.com/YoYoGames/GameMaker-Bugs/issues/6015>:
 >
 >     sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0
->
-> The tests capture with `tshark` as root in a user namespace, where
-> the file capabilities of `dumpcap` do not apply.  If `deps.sh` says
-> that tshark cannot capture, make `dumpcap` executable by all:
->
->     sudo dpkg-reconfigure wireshark-common      # answer No
 >
 > Finally, the GRE test require the `ip_gre.ko` kernel module to be
 > loaded.  If not, the test will be skipped.
@@ -59,8 +52,9 @@ Each unit test is standalone.  To manually run select tests:
     ~/src/smcroute$ cd test/
     ~/src/smcroute/test$ unshare -mrun ./testname.sh
 
-The tools `ping` and `tshark` are used to create and listen to multicast
-streams "routed by" SMCRoute.
+The tools `msend` and `mreceive` are used to create and listen to
+multicast streams "routed by" SMCRoute, and `mprobe` to send and listen
+to IGMP, MLD and multicast router discovery messages.
 
 > [!NOTE]
 > These tests must be run in sequence, not in parallel, because they use
@@ -142,7 +136,7 @@ Both bridge ports, `a1` and `a2`, are untagged members of each VLAN.
 
 Like the default bridge, but each endpoint is in an isolated network
 namespace.  This allows setting both IPv4 & IPv6 addresses on all
-interfaces and using ping6 as emitter instead of requiring [nemesis][1].
+interfaces and using `msend` as emitter instead of requiring [nemesis][1].
 
                             SMCRoute
                          .-- router --.
@@ -223,7 +217,7 @@ same range) is not affected.
 ### Basic Routing
 
 Verifies routing between two interfaces a1 and a2.  Multicast is
-injected on a1 and tcpdump verifies function on a2.
+injected on a1 and `mreceive` verifies function on a2.
 
 **Topology:** Basic
 
@@ -278,7 +272,7 @@ network namespace support, introduced in the new Isolated topology.
 
 The Isolated topology allows setting interface addresses, both IPv4 and
 IPv6 (!), regardless of the environment (and as long as the underlying
-Linux kernel supports it).  This means a standard tool like `ping` can
+Linux kernel supports it).  This means a standard tool like `msend` can
 be used to send multicast.  Lowering the barrier of entry to run tests.
 
 **Topology:** Isolated

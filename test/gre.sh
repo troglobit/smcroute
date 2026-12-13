@@ -78,16 +78,13 @@ echo $! >> "/tmp/$NM/PIDs"
 sleep 1
 
 print "Starting collector on eth1@host2 ..."
-nsenter --net="$H2" -- tshark -w "/tmp/$NM/pcap" -lni eth1 -c5 'dst 225.1.2.3' 2>/dev/null &
-echo $! >> "/tmp/$NM/PIDs"
+sniff eth1 225.1.2.3 "$H2"
 
 print "Starting emitters ..."
-nsenter --net="$H1" -- ping -c 5 -W 1 -I eth1 -t 10 225.1.2.3 > /dev/null &
-sleep 5
+nsenter --net="$H1" -- msend -q -c 5 -I eth1 -t 10 -g 225.1.2.3
 
-print "Analyzing pcap from eth1@host2 ..."
-lines1=$(tshark -r "/tmp/$NM/pcap" 2>/dev/null | grep 225.1.2.3 | tee "/tmp/$NM/result" | wc -l)
-cat "/tmp/$NM/result"
+print "Analyzing what arrived on eth1@host2 ..."
+lines1=$(heard eth1 225.1.2.3 "$H2")
 
 echo " => $lines1 for group 225.1.2.3 from host1, expected >= 4"
 

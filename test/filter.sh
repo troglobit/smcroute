@@ -7,7 +7,6 @@
 
 # shellcheck source=/dev/null
 . "$(dirname "$0")/lib.sh"
-check_dep mreceive
 
 UP=/tmp/$NM/wan
 DOWN=/tmp/$NM/lan
@@ -59,24 +58,21 @@ echo "--------------------------------------------------------------------------
 $CTL -pd show members | tee "/tmp/$NM/members"
 echo "-----------------------------------------------------------------------------------"
 
-print "Starting collector ..."
-CAP=$(capture "$DOWN" "/tmp/$NM/pcap" 'dst 225.1.2.3 or dst 225.1.2.5 or dst ff2e::42')
-sleep 1
+print "Starting collectors on downstream host ..."
+for group in 225.1.2.3 225.1.2.5 ff2e::42; do
+    sniff eth0 $group "$DOWN"
+done
 
 print "Starting emitter ..."
-nsenter --net="$UP" -- ping    -c 3 -W 1 -I eth0       -t 3 225.1.2.3 >/dev/null &
-nsenter --net="$UP" -- ping    -c 3 -W 1 -I eth0       -t 3 225.1.2.5 >/dev/null &
-nsenter --net="$UP" -- ping -6 -c 3 -W 1 -I 2001:1::10 -t 3 ff2e::42  >/dev/null
-sleep 2
+nsenter --net="$UP" -- msend -q -c 3 -I eth0       -t 3 -g 225.1.2.3
+nsenter --net="$UP" -- msend -q -c 3 -I eth0       -t 3 -g 225.1.2.5
+nsenter --net="$UP" -- msend -q -c 3 -i 2001:1::10 -t 3 -g ff2e::42
 show_mroute
-kill "$CAP"
-sleep 1
 
 print "Analyzing ..."
-tshark -r "/tmp/$NM/pcap" 2>/dev/null | tee "/tmp/$NM/result"
-lines1=$(grep ICMP "/tmp/$NM/result" | grep -c 225.1.2.3)
-lines2=$(grep ICMP "/tmp/$NM/result" | grep -c 225.1.2.5)
-lines3=$(grep ICMP "/tmp/$NM/result" | grep -c ff2e::42 )
+lines1=$(heard eth0 225.1.2.3 "$DOWN")
+lines2=$(heard eth0 225.1.2.5 "$DOWN")
+lines3=$(heard eth0 ff2e::42  "$DOWN")
 allowed=$(grep -c "^225.1.2.3 \|^225.1.3.1 \|^ff2e::43 " "/tmp/$NM/members")
 denied=$(grep -c "^225.1.2.5 \|^ff2e::42 " "/tmp/$NM/members")
 echo " => $lines1 for 225.1.2.3 (allowed), expected >= 2"
@@ -89,17 +85,13 @@ echo " => $denied denied memberships listed, expected 0"
 [ $lines1 -ge 2 -a $lines2 -eq 0 -a $lines3 -eq 0 -a $allowed -eq 3 -a $denied -eq 0 ] || FAIL
 
 print "Sending from downstream host ..."
-CAP=$(capture "$UP" "/tmp/$NM/pcap2" 'dst 225.1.2.5 or dst 225.1.3.1')
-sleep 1
-nsenter --net="$DOWN" -- ping -c 3 -W 1 -I eth0 -t 3 225.1.2.5 >/dev/null &
-nsenter --net="$DOWN" -- ping -c 3 -W 1 -I eth0 -t 3 225.1.3.1 >/dev/null
-sleep 2
-kill "$CAP"
-sleep 1
+sniff eth0 225.1.2.5 "$UP"
+sniff eth0 225.1.3.1 "$UP"
+nsenter --net="$DOWN" -- msend -q -c 3 -I eth0 -t 3 -g 225.1.2.5
+nsenter --net="$DOWN" -- msend -q -c 3 -I eth0 -t 3 -g 225.1.3.1
 
-tshark -r "/tmp/$NM/pcap2" 2>/dev/null | tee "/tmp/$NM/result"
-lines1=$(grep ICMP "/tmp/$NM/result" | grep -c 225.1.3.1)
-lines2=$(grep ICMP "/tmp/$NM/result" | grep -c 225.1.2.5)
+lines1=$(heard eth0 225.1.3.1 "$UP")
+lines2=$(heard eth0 225.1.2.5 "$UP")
 echo " => $lines1 for 225.1.3.1 (allowed) on upstream, expected >= 2"
 echo " => $lines2 for 225.1.2.5 (denied) on upstream, expected 0"
 

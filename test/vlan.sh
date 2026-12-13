@@ -29,30 +29,25 @@ print "Starting smcrouted ..."
 sleep 1
 
 print "Starting collectors ..."
-tshark -c 6 -lni a1.110 -w "/tmp/$NM/pcap1" 'icmp and (dst 225.1.2.3 or dst 225.3.2.1)' 2>/dev/null &
-echo $! >> "/tmp/$NM/PIDs"
-tshark -c 3 -lni a2.110 -w "/tmp/$NM/pcap2" 'icmp and dst 225.1.2.3' 2>/dev/null &
-echo $! >> "/tmp/$NM/PIDs"
-tshark -c 3 -lni a1.100 -w "/tmp/$NM/pcap3" 'icmp and dst 225.3.2.1' 2>/dev/null &
-echo $! >> "/tmp/$NM/PIDs"
-sleep 1
+sniff a1.110 225.1.2.3
+sniff a1.110 225.3.2.1
+sniff a2.110 225.1.2.3
+sniff a1.100 225.3.2.1
 
 print "Starting emitters ..."
-ping -c 3 -W 1 -I a1.100 -t 2 225.1.2.3 >/dev/null
-ping -c 3 -W 1 -I a2.110 -t 2 225.3.2.1 >/dev/null
+msend -q -c 3 -I a1.100 -t 2 -g 225.1.2.3
+msend -q -c 3 -I a2.110 -t 2 -g 225.3.2.1
 show_mroute
 
 print "Analyzing ..."
-lines1=$(tshark -r "/tmp/$NM/pcap1" 2>/dev/null | grep 225.1.2.3 | tee    "/tmp/$NM/result1" | wc -l)
-lines2=$(tshark -r "/tmp/$NM/pcap1" 2>/dev/null | grep 225.3.2.1 | tee -a "/tmp/$NM/result1" | wc -l)
-lines3=$(tshark -r "/tmp/$NM/pcap2" 2>/dev/null | grep 225.1.2.3 | tee    "/tmp/$NM/result2" | wc -l)
-lines4=$(tshark -r "/tmp/$NM/pcap3" 2>/dev/null | grep 225.3.2.1 | tee    "/tmp/$NM/result3" | wc -l)
-echo "Receieved on a1.110, expected >=2 pkt of 225.1.2.3 and >=2 pkt 225.3.2.1:"
-cat "/tmp/$NM/result1"
-echo "Receieved on a2.110, expected >=2 pkt of 225.1.2.3:"
-cat "/tmp/$NM/result2"
-echo "Receieved on a1.100, expected >=2 pkt of 225.3.2.1:"
-cat "/tmp/$NM/result3"
+lines1=$(heard a1.110 225.1.2.3)
+lines2=$(heard a1.110 225.3.2.1)
+lines3=$(heard a2.110 225.1.2.3)
+lines4=$(heard a1.100 225.3.2.1)
+echo " => $lines1 for 225.1.2.3 on a1.110, expected >= 2"
+echo " => $lines2 for 225.3.2.1 on a1.110, expected >= 2"
+echo " => $lines3 for 225.1.2.3 on a2.110, expected >= 2"
+echo " => $lines4 for 225.3.2.1 on a1.100, expected >= 2"
 
 ########################################################################### DONE
 # one frame lost due to initial (*,G) -> (S,G) setup

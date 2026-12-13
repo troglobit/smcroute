@@ -58,7 +58,7 @@ AC_CHECK_SIN_LEN()
 AC_ARG_ENABLE([mrdisc],
 	AS_HELP_STRING([--disable-mrdisc], [disable multicast router discovery, RFC 4286]))
 AC_ARG_ENABLE(test,
-        [AS_HELP_STRING([--disable-test], [disable tests, they require Linux, unshare, tshark, etc.])],
+        [AS_HELP_STRING([--disable-test], [disable tests, they require Linux, unshare, mtools, etc.])],
         [ac_enable_test="$enableval"],
 	[ac_enable_test="auto"])
 AC_ARG_ENABLE([ipv6],

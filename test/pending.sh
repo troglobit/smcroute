@@ -70,13 +70,12 @@ grep -Eq "^[[:space:]]*[0-9]+[[:space:]]+a3[[:space:]]+[0-9]+" "/tmp/$NM/iface-a
 	|| FAIL "a3 should have a VIF after auto-activation"
 
 print "Verifying multicast actually flows through the new route ..."
-collect a2 -c2 'dst 225.1.2.3'
-ping -c 3 -W 1 -I a1 -t 2 225.1.2.3 >/dev/null
+sniff a2 225.1.2.3
+msend -q -c 3 -I a1 -t 2 -g 225.1.2.3
 show_mroute
 
 print "Analyzing ..."
-lines=$(tshark -r "/tmp/$NM/pcap" 2>/dev/null | grep 225.1.2.3 | tee "/tmp/$NM/result" | wc -l)
-cat "/tmp/$NM/result"
+lines=$(heard a2 225.1.2.3)
 echo " => $lines for 225.1.2.3, expected >= 2"
 
 ########################################################################### DONE

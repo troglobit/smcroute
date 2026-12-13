@@ -28,7 +28,7 @@ EOF
 cat "/tmp/$NM/conf"
 
 print "Starting control traffic collector on downstream host ..."
-CTRL=$(capture "$DOWN" "/tmp/$NM/ctrl.pcap" "igmp or ip6")
+CTRL=$(capture "$DOWN" "/tmp/$NM/ctrl")
 sleep 1
 
 print "Starting smcrouted ..."
@@ -38,21 +38,20 @@ sleep 1
 print "Collecting queries for 14 sec: 3 at startup 1 sec apart, then every 4 sec ..."
 sleep 14
 kill $CTRL
-sleep 1
 
 print "Analyzing ..."
-tshark -r "/tmp/$NM/ctrl.pcap" 2>/dev/null | tee "/tmp/$NM/ctrl"
-general=$(grep -c "Membership Query, general" "/tmp/$NM/ctrl")
-mld=$(grep -c "Multicast Listener Query" "/tmp/$NM/ctrl")
-resp=$(tshark -r "/tmp/$NM/ctrl.pcap" -Y 'igmp.type == 0x11' -T fields -e igmp.max_resp 2>/dev/null | sort -u | tr '\n' ' ')
-noopt=$(tshark -r "/tmp/$NM/ctrl.pcap" -Y "igmp.type == 0x11 && ip.hdr_len == 20" 2>/dev/null | grep -c .)
-nohbh=$(tshark -r "/tmp/$NM/ctrl.pcap" -Y "icmpv6.type == 130 && ipv6.nxt == 58" 2>/dev/null | grep -c .)
+cat "/tmp/$NM/ctrl"
+general=$(grep -c "IGMP v3 query, general" "/tmp/$NM/ctrl")
+mld=$(grep -c "MLD v2 query, general" "/tmp/$NM/ctrl")
+resp=$(sed -n 's/.*IGMP v3 query, general, max resp \([0-9.]*\).*/\1/p' "/tmp/$NM/ctrl" | sort -u | tr '\n' ' ')
+noopt=$(grep -c "IGMP v3 query, general.*, no router alert" "/tmp/$NM/ctrl")
+nohbh=$(grep -c "MLD v2 query, general.*, no router alert" "/tmp/$NM/ctrl")
 echo " => $general IGMP general queries, expected >= 5"
 echo " => $mld MLD general queries, expected >= 5"
-echo " => IGMP max response time(s), in 1/10 sec: $resp, expected 20"
+echo " => IGMP max response time(s), in sec: $resp, expected 2.0"
 echo " => $noopt IGMP queries without Router Alert, expected $general"
 echo " => $nohbh MLD queries without Router Alert, expected $mld"
 
 # shellcheck disable=SC2166 disable=SC2086
-[ $general -ge 5 -a $mld -ge 5 -a "$resp" = "20 " -a $noopt -eq $general -a $nohbh -eq $mld ] && OK
+[ $general -ge 5 -a $mld -ge 5 -a "$resp" = "2.0 " -a $noopt -eq $general -a $nohbh -eq $mld ] && OK
 FAIL

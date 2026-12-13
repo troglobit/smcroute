@@ -46,16 +46,18 @@ print "Starting smcrouted ..."
 ../src/smcrouted -f "/tmp/$NM/conf" -n -N -P "/tmp/$NM/pid" -l debug -u "/tmp/$NM/sock" &
 sleep 1
 
-collect b3 -c15 'dst 225.1.2.1 or dst ff2e::42'
+print "Starting collectors on b3 ..."
+sniff b3 225.1.2.1
+sniff b3 ff2e::42
 ip -d l
 ip -br a
 
 print "Starting emitter ..."
-ping    -c 3 -W 1 -I b3       -t 2 225.1.2.1   >/dev/null
-ping    -c 3 -W 1 -I a2       -t 2 225.1.2.1   >/dev/null
-ping    -c 3 -W 1 -I a1       -t 2 225.1.2.1   >/dev/null
-ping -6 -c 3 -W 1 -I b3       -t 2 ff2e::42    >/dev/null
-ping -6 -c 3 -W 1 -I fc00::42 -t 2 ff2e::42    >/dev/null
+msend -q -c 3 -I b3       -t 2 -g 225.1.2.1
+msend -q -c 3 -I a2       -t 2 -g 225.1.2.1
+msend -q -c 3 -I a1       -t 2 -g 225.1.2.1
+msend -q -c 3 -I b3       -t 2 -g ff2e::42
+msend -q -c 3 -i fc00::42 -t 2 -g ff2e::42
 
 show_mroute
 
@@ -63,10 +65,8 @@ print "Analyzing ..."
 check_output -4 "(30.0.0.1,225.1.2.1)" "Oifs: b3"
 check_output -6 "(2001:3::1,ff2e::42)" "Oifs: b3"
 
-lines1=$(tshark -r "/tmp/$NM/pcap" 2>/dev/null | grep 225.1.2.1 | tee    "/tmp/$NM/result" | wc -l)
-lines2=$(tshark -r "/tmp/$NM/pcap" 2>/dev/null | grep ff2e::42  | tee -a "/tmp/$NM/result" | wc -l)
-
-cat "/tmp/$NM/result"
+lines1=$(heard b3 225.1.2.1)
+lines2=$(heard b3 ff2e::42)
 echo " => $lines1 for 225.1.2.1,  expected >= 7"
 echo " => $lines2 for ff2e::42,   expected >= 5"
 

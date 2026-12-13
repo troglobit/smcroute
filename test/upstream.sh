@@ -6,7 +6,6 @@
 
 # shellcheck source=/dev/null
 . "$(dirname "$0")/lib.sh"
-check_dep mreceive
 
 UP=/tmp/$NM/wan
 DOWN=/tmp/$NM/lan
@@ -36,7 +35,7 @@ EOF
 cat "/tmp/$NM/conf"
 
 print "Starting control traffic collector on upstream ..."
-CTRL=$(capture "$UP" "/tmp/$NM/ctrl.pcap" "igmp or ip6")
+CTRL=$(capture "$UP" "/tmp/$NM/ctrl")
 sleep 1
 
 print "Starting smcrouted ..."
@@ -53,26 +52,24 @@ echo $! >> "/tmp/$NM/PIDs"
 sleep 2
 
 print "Verifying forwarding ..."
-nsenter --net="$DOWN" -- tshark -c 6 -lni eth0 -w "/tmp/$NM/data.pcap" 'dst 225.1.2.3 or dst 232.1.1.1' 2>/dev/null &
-echo $! >> "/tmp/$NM/PIDs"
-sleep 1
-nsenter --net="$UP" -- ping -c 3 -W 1 -I eth0 -t 3 225.1.2.3 >/dev/null
-nsenter --net="$UP" -- ping -c 3 -W 1 -I eth0 -t 3 232.1.1.1 >/dev/null
+sniff eth0 225.1.2.3 "$DOWN"
+sniff eth0 232.1.1.1 "$DOWN"
+nsenter --net="$UP" -- msend -q -c 3 -I eth0 -t 3 -g 225.1.2.3
+nsenter --net="$UP" -- msend -q -c 3 -I eth0 -t 3 -g 232.1.1.1
 show_mroute
+data1=$(heard eth0 225.1.2.3 "$DOWN")
+data2=$(heard eth0 232.1.1.1 "$DOWN")
 
 print "Waiting for the host to leave ..."
 sleep 6
 kill $CTRL
-sleep 1
 
 print "Analyzing ..."
-tshark -r "/tmp/$NM/ctrl.pcap" 2>/dev/null | grep "10.0.0.1 \|2001:1::1 \|fe80.*→ ff02::16" | tee "/tmp/$NM/ctrl"
-asm=$(grep -c "Join group 225.1.2.3" "/tmp/$NM/ctrl")
-ssm=$(grep "232.1.1.1" "/tmp/$NM/ctrl" | grep -c "10.0.0.10")
-mld=$(tshark -r "/tmp/$NM/ctrl.pcap" -T fields -e icmpv6.mldr.mar.multicast_address 2>/dev/null | grep -c ff2e::42)
-left=$(grep -c "Leave group 225.1.2.3" "/tmp/$NM/ctrl")
-data1=$(tshark -r "/tmp/$NM/data.pcap" 2>/dev/null | grep ICMP | grep -c 225.1.2.3)
-data2=$(tshark -r "/tmp/$NM/data.pcap" 2>/dev/null | grep ICMP | grep -c 232.1.1.1)
+cat "/tmp/$NM/ctrl"
+asm=$(grep -c " 10.0.0.1 > .* IGMP v3 report 225.1.2.3, .*exclude {}" "/tmp/$NM/ctrl")
+ssm=$(grep -c " 10.0.0.1 > .* IGMP v3 report 232.1.1.1, .*{10.0.0.10}" "/tmp/$NM/ctrl")
+mld=$(grep -c " fe80:.* MLD v2 report ff2e::42, " "/tmp/$NM/ctrl")
+left=$(grep -c " 10.0.0.1 > .* IGMP v3 leave 225.1.2.3, " "/tmp/$NM/ctrl")
 echo " => $asm upstream joins of 225.1.2.3, expected >= 1"
 echo " => $ssm upstream joins of (10.0.0.10,232.1.1.1), expected >= 1"
 echo " => $mld upstream MLDv2 reports, expected >= 1"

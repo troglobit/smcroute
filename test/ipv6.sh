@@ -45,26 +45,28 @@ cat /proc/net/mcfilter6
 echo "-----------------------------------------------------------------------------------"
 ../src/smcroutectl -pu "/tmp/$NM/sock" show groups
 
-collect a2 -c12 'dst ff04::114 or dst ff2e::42 or dst ff2e::43 or dst ff2e::44'
+print "Starting collectors on a2 ..."
+for group in ff04::114 ff2e::42 ff2e::43 ff2e::44; do
+    sniff a2 $group
+done
 
 ../src/smcroutectl -u "/tmp/$NM/sock" add a1         ff2e::43 a2
 ../src/smcroutectl -u "/tmp/$NM/sock" add a1 fc00::1 ff2e::44 a2
 show_mroute
 
 print "Starting emitter ..."
-ping -6 -c 3 -W 1 -I fc00::1   -t 3 ff04::114 >/dev/null
-ping -6 -c 3 -W 1 -I 2001:1::1 -t 3 ff2e::42  >/dev/null
-ping -6 -c 3 -W 1 -I 2001:1::1 -t 3 ff2e::43  >/dev/null
-ping -6 -c 3 -W 1 -I fc00::1   -t 3 ff2e::44  >/dev/null
-ping -6 -c 3 -W 1 -I 2001:2:3:4:6:7:12:1 -t 3 ff2e::7 >/dev/null
+msend -q -c 3 -i fc00::1   -t 3 -g ff04::114
+msend -q -c 3 -i 2001:1::1 -t 3 -g ff2e::42
+msend -q -c 3 -i 2001:1::1 -t 3 -g ff2e::43
+msend -q -c 3 -i fc00::1   -t 3 -g ff2e::44
+msend -q -c 3 -i 2001:2:3:4:6:7:12:1 -t 3 -g ff2e::7
 show_mroute
 
 print "Analyzing ..."
-lines1=$(tshark -r "/tmp/$NM/pcap" 2>/dev/null | grep ff04::114 | tee    "/tmp/$NM/result" | wc -l)
-lines2=$(tshark -r "/tmp/$NM/pcap" 2>/dev/null | grep ff2e::42  | tee -a "/tmp/$NM/result" | wc -l)
-lines3=$(tshark -r "/tmp/$NM/pcap" 2>/dev/null | grep ff2e::43  | tee -a "/tmp/$NM/result" | wc -l)
-lines4=$(tshark -r "/tmp/$NM/pcap" 2>/dev/null | grep ff2e::44  | tee -a "/tmp/$NM/result" | wc -l)
-cat "/tmp/$NM/result"
+lines1=$(heard a2 ff04::114)
+lines2=$(heard a2 ff2e::42)
+lines3=$(heard a2 ff2e::43)
+lines4=$(heard a2 ff2e::44)
 echo " => $lines1 for group ff04::114, expected => 3"
 echo " => $lines2 for group ff2e::42,  expected => 2"
 echo " => $lines3 for group ff2e::43,  expected => 2"

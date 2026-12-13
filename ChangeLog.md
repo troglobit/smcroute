@@ -51,7 +51,8 @@ All notable changes to the project are documented in this file.
   still accepted
 - The tests are built by default on Linux, `--disable-test` leaves
   them out.  `make check` first checks that the tools they need are
-  installed
+  installed.  They use `msend`, `mreceive` and `mprobe` from [mtools][]
+  v3.3 or later instead of `ping` and `tshark`
 - New configure option `--disable-proxy`
 
 ### Fixes
@@ -764,6 +765,7 @@ Initial public release by Carsten Schill.
 
 [mrdisc]:     https://github.com/troglobit/mrdisc
 [RFC4286]:    https://tools.ietf.org/html/rfc4286
+[mtools]:     https://github.com/troglobit/mtools
 [UNRELEASED]: https://github.com/troglobit/smcroute/compare/2.6.1...HEAD
 [v2.6.1]:     https://github.com/troglobit/smcroute/compare/2.6.0...2.6.1
 [v2.6.0]:     https://github.com/troglobit/smcroute/compare/2.5.7...2.6.0

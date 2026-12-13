@@ -38,20 +38,17 @@ print "Starting smcrouted ..."
 sleep 1
 
 print "Starting collector ..."
-nsenter --net="$RIGHT" -- tshark -c 2 -lni eth0 -w "/tmp/$NM/pcap" 'dst 225.1.2.3' 2>/dev/null &
-echo $! >> "/tmp/$NM/PIDs"
-sleep 1
+sniff eth0 225.1.2.3 "$RIGHT"
 
 print "Starting emitter ..."
-nsenter --net="$LEFT" -- ping -c 3 -W 1 -I eth0 -t 3 225.1.2.3
+nsenter --net="$LEFT" -- msend -q -c 3 -I eth0 -t 3 -g 225.1.2.3
 show_mroute
 
 print "Analyzing ..."
-lines=$(tshark -r "/tmp/$NM/pcap" 2>/dev/null | grep 225.1.2.3 | tee "/tmp/$NM/result" | wc -l)
-cat "/tmp/$NM/result"
-echo " => $lines for 225.1.2.3, expected => 2"
+lines=$(heard eth0 225.1.2.3 "$RIGHT")
+echo " => $lines for 225.1.2.3, expected >= 2"
 
 ########################################################################### DONE
 # one frame lost due to initial (*,G) -> (S,G) setup
-[ "$lines" = "2" ] && OK
+[ "$lines" -ge 2 ] && OK
 FAIL

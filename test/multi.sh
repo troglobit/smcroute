@@ -11,10 +11,8 @@
 #        '-------------'  192.168.0.0/24   '-------------'
 #          10.0.0.0/24                       10.0.0.0/24
 #
-# Since we use tshark (because tcpdump doesn't work in an unshare), and
-# it doesn't seem to be able to dump the Ethernet header, we set the TTL
-# of the two ping's to different values to be able to separate the two
-# when inspecting the pcap from br0.
+# The two emitters send with different TTL, to tell their packets apart
+# on br0.
 #
 # Note: modern versions of iptables have introduced the xtables.lock file
 #       the default path for it can be overridden from v1.8.7 and later,
@@ -83,12 +81,13 @@ nsenter --net="$R2" -- ../src/smcrouted -f "/tmp/$NM/shared.conf" -n -N -i R2 -l
 echo $! >> "/tmp/$NM/PIDs"
 sleep 1
 
-collect br0 -c10 'dst 225.1.2.3'
+print "Starting collector on br0 ..."
+sniff br0 225.1.2.3
 
 print "Starting emitters ..."
-nsenter --net="$R1" -- ping -c 5 -W 1 -I eth1 -t 11 225.1.2.3 > /dev/null &
+nsenter --net="$R1" -- msend -q -c 5 -I eth1 -t 11 -g 225.1.2.3 &
 sleep 1
-nsenter --net="$R2" -- ping -c 5 -W 1 -I eth1 -t 21 225.1.2.3 > /dev/null &
+nsenter --net="$R2" -- msend -q -c 5 -I eth1 -t 21 -g 225.1.2.3 &
 sleep 5
 
 print "R1 multicast routes and 1:1 NAT ..."
@@ -101,10 +100,10 @@ nsenter --net="$R2" -- ip mroute
 nsenter --net="$R2" -- ../src/smcroutectl -d -u  "/tmp/$NM/R2.sock"
 nsenter --net="$R2" -- iptables -v -L -t nat
 
-print "Analyzing br0 pcap, data from R1 and R2 ..."
-lines1=$(tshark -r "/tmp/$NM/pcap" 2>/dev/null | grep 225.1.2.3 | grep 'ttl=10' | tee    "/tmp/$NM/result" | wc -l)
-lines2=$(tshark -r "/tmp/$NM/pcap" 2>/dev/null | grep 225.1.2.3 | grep 'ttl=20' | tee -a "/tmp/$NM/result" | wc -l)
-cat "/tmp/$NM/result"
+print "Analyzing br0, data from R1 and R2 ..."
+sniffed br0 225.1.2.3 | tee "/tmp/$NM/result"
+lines1=$(grep -c 'TTL 10,' "/tmp/$NM/result")
+lines2=$(grep -c 'TTL 20,' "/tmp/$NM/result")
 
 echo " => $lines1 for group 225.1.2.3 from R1, expected >= 4"
 echo " => $lines2 for group 225.1.2.3 from R2, expected >= 4"

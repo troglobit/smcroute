@@ -13,9 +13,16 @@ missing()
     done
 }
 
-for cmd in unshare nsenter ip bridge ping tshark; do
+for cmd in unshare nsenter ip bridge ping; do
     command -v $cmd >/dev/null && continue
     missing "Cannot find $cmd, required by the tests."
+    rc=1
+done
+
+for cmd in msend mreceive mprobe; do
+    command -v $cmd >/dev/null && continue
+    missing "Cannot find $cmd, required by the tests." \
+	    "It is part of mtools v3.3 or later, https://github.com/troglobit/mtools"
     rc=1
 done
 
@@ -24,22 +31,12 @@ if [ $rc -eq 0 ]; then
 	missing "Cannot create user namespaces with unshare, required by the tests." \
 		"On Ubuntu: sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0"
 	rc=1
-    elif ! unshare -mrun --map-auto tshark -D >/dev/null 2>&1; then
-	missing "tshark cannot capture in a user namespace, required by the tests." \
-		"dumpcap must be executable by all.  On Debian and Ubuntu:" \
-		"sudo dpkg-reconfigure wireshark-common, and answer No"
-	rc=1
     fi
 fi
 
-for cmd in mreceive python3 valgrind iptables; do
+for cmd in python3 valgrind iptables; do
     command -v $cmd >/dev/null && continue
-    if [ $cmd = mreceive ]; then
-	missing "Cannot find $cmd, some tests will be skipped." \
-		"It is part of mtools, https://github.com/troglobit/mtools"
-    else
-	missing "Cannot find $cmd, some tests will be skipped."
-    fi
+    missing "Cannot find $cmd, some tests will be skipped."
 done
 
 if ! grep -q ip_gre /proc/modules 2>/dev/null; then

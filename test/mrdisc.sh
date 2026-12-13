@@ -7,7 +7,6 @@
 
 # shellcheck source=/dev/null
 . "$(dirname "$0")/lib.sh"
-check_dep python3
 
 LAN=/tmp/$NM/lan
 DIF=$(basename "$LAN")
@@ -27,7 +26,7 @@ phyint $DIF enable mrdisc
 EOF
 cat "/tmp/$NM/conf"
 
-CTRL=$(capture "$LAN" "/tmp/$NM/ctrl.pcap" "igmp or ip6")
+CTRL=$(capture "$LAN" "/tmp/$NM/ctrl")
 sleep 1
 
 print "Starting smcrouted ..."
@@ -38,23 +37,8 @@ print "Waiting for two advertisements, 4 sec apart ..."
 sleep 5
 
 print "Soliciting from the host ..."
-nsenter --net="$LAN" -- python3 - <<EOF
-import socket, struct
-
-def csum(data):
-    s = sum(struct.unpack("!%dH" % (len(data) // 2), data))
-    s = (s >> 16) + (s & 0xffff)
-    return ~(s + (s >> 16)) & 0xffff
-
-msg = bytes([0x31, 0, 0, 0, 0, 0, 0, 0])
-msg = msg[:2] + struct.pack("!H", csum(msg)) + msg[4:]
-sd = socket.socket(socket.AF_INET, socket.SOCK_RAW, socket.IPPROTO_IGMP)
-sd.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_IF, socket.inet_aton("20.0.0.10"))
-sd.sendto(msg, ("224.0.0.2", 0))
-
-sd = socket.socket(socket.AF_INET6, socket.SOCK_RAW, socket.IPPROTO_ICMPV6)
-sd.sendto(bytes([152, 0, 0, 0, 0, 0, 0, 0]), ("ff02::2", 0, 0, socket.if_nametoindex("eth0")))
-EOF
+nsenter --net="$LAN" -- mprobe -I eth0 -4 solicit
+nsenter --net="$LAN" -- mprobe -I eth0 -6 solicit
 sleep 1
 
 print "Reloading without mrdisc, then with it again ..."
@@ -69,15 +53,14 @@ print "Stopping smcrouted ..."
 kill $SMCROUTED
 sleep 1
 kill "$CTRL"
-sleep 1
 
 print "Analyzing ..."
-tshark -r "/tmp/$NM/ctrl.pcap" 2>/dev/null
+cat "/tmp/$NM/ctrl"
 
-# Epoch time of all frames matching a display filter
+# Time, in seconds, of all messages matching a pattern
 frames()
 {
-    tshark -n -r "/tmp/$NM/ctrl.pcap" -Y "$1" -T fields -e frame.time_epoch 2>/dev/null
+    grep "$1" "/tmp/$NM/ctrl" | awk '{ print $1 }'
 }
 
 # Number of advertisements, and of them within 0.5 sec after the solicitation
@@ -89,10 +72,10 @@ replies()
         END { print NR, n + 0 }'
 }
 
-adv4=$(replies "igmp.type == 0x30 && ip.dst == 224.0.0.106"   "igmp.type == 0x31")
-adv6=$(replies "icmpv6.type == 151 && ipv6.dst == ff02::6a"   "icmpv6.type == 152")
-term4=$(frames "igmp.type == 0x32 && ip.dst == 224.0.0.106"   | grep -c .)
-term6=$(frames "icmpv6.type == 153 && ipv6.dst == ff02::6a"   | grep -c .)
+adv4=$(replies "> 224.0.0.106  *mrdisc advert" "> 224.0.0.2  *mrdisc solicit")
+adv6=$(replies "> ff02::6a  *mrdisc advert"    "> ff02::2  *mrdisc solicit")
+term4=$(frames "> 224.0.0.106  *mrdisc term"   | grep -c .)
+term6=$(frames "> ff02::6a  *mrdisc term"      | grep -c .)
 echo " => IPv4 advertisements, total and solicited: $adv4, expected >= 4 and 1"
 echo " => IPv6 advertisements, total and solicited: $adv6, expected >= 4 and 1"
 echo " => $term4 IPv4 and $term6 IPv6 terminations, expected 2 and 2"

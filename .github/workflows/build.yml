@@ -40,10 +40,10 @@ jobs:
           for i in 1 2 3; do
               sudo timeout 120 apt-get -y update && break
           done
-          sudo apt-get -y install pkg-config libsystemd-dev libcap-dev tshark iptables valgrind
+          sudo apt-get -y install pkg-config libsystemd-dev libcap-dev iptables valgrind
       - name: Install mtools
         run: |
-          git clone --depth 1 -b v3.2 https://github.com/troglobit/mtools /tmp/mtools
+          git clone --depth 1 -b v3.3 https://github.com/troglobit/mtools /tmp/mtools
           make -C /tmp/mtools
           sudo make -C /tmp/mtools install prefix=/usr
       - uses: actions/checkout@v6
