@@ -59,6 +59,10 @@ All notable changes to the project are documented in this file.
 
 - IPv6 multicast routing was not set up when IPv4 multicast routing
   was unavailable, e.g., on a kernel without `CONFIG_IP_MROUTE`
+- A `.conf` file with a `phyint` line was reported as a parse error,
+  and the `-e` script not run at startup, when the kernel had only IPv4
+  or only IPv6 multicast routing, e.g., FreeBSD with only `ip_mroute.ko`
+  loaded
 - The first multicast router advertisement after startup announced the
   default interval, 20 sec, instead of the one set with `-m SEC`
 - Fix #225: stack buffer overflow, and possible daemon crash, when

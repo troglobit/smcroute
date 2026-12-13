@@ -264,7 +264,7 @@ static int mroute4_add_vif(struct iface *iface)
 
 		case EAGAIN:
 			smclog(LOG_DEBUG, "No IPv4 multicast socket");
-			return -1;
+			return 0;
 
 		case ENOMEM:
 			smclog(LOG_WARNING, "Not enough available VIFs to create %s", iface->ifname);
@@ -883,7 +883,7 @@ static int mroute6_add_mif(struct iface *iface)
 
 		case EAGAIN:
 			smclog(LOG_DEBUG, "No IPv6 multicast socket");
-			return -1;
+			return 0;
 
 		case ENOMEM:
 			smclog(LOG_WARNING, "Not enough available MIFs to create %s", iface->ifname);

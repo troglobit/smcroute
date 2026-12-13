@@ -4,6 +4,7 @@ EXTRA_DIST        += leave.sh lost.sh multi.sh mem.sh mrcache.sh mrdisc.sh overl
 EXTRA_DIST        += poison.sh proxy.sh proxyq.sh querier.sh reload.sh reload6.sh timers.sh topo.sh upstream.sh vlan.sh vrfy.sh wrongvif.sh
 CLEANFILES         = *~ *.trs *.log
 check_SCRIPTS      = check-deps
+check_PROGRAMS     = mrthold
 TEST_EXTENSIONS    = .sh
 TESTS_ENVIRONMENT  = unshare -mrun --map-auto
 if USE_PROXY
