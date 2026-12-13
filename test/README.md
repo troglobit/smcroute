@@ -47,6 +47,11 @@ To run the tests:
     ~/src/smcroute$ make -j9
     ~/src/smcroute$ make check
 
+On FreeBSD there is only a smoke test, with mrdisc and one route between
+two VNET jails.  It runs as root, from the top directory:
+
+    ~/src/smcroute$ sudo sh test/freebsd.sh
+
 Each unit test is standalone.  To manually run select tests:
 
     ~/src/smcroute$ cd test/

@@ -55,11 +55,11 @@ and mcproxy do for most setups.  Left for later:
     the elected querier's QQI and QRV from the QQIC and QRV fields of
     its queries, `proxy_query()` gets the whole query so the fields are
     there to parse
-  - Only tested on Linux.  Proxy queries from 0.0.0.0/:: need the Linux
-    packet socket, the topology query needs the netlink listener, both
-    are left out on other systems.  The receive path uses IP_PKTINFO
-    with an IP_RECVIF fallback written but untested, and the sticky
-    IPV6_HOPOPTS Router Alert needs CAP_NET_RAW at init on Linux
+  - Outside Linux only IGMP proxying is tested, on FreeBSD by
+    `test/freebsd.sh`, MLD proxying is not.  Proxy queries from
+    0.0.0.0/:: need the Linux packet socket, the topology query needs
+    the netlink listener, both are left out on other systems.  The
+    sticky IPV6_HOPOPTS Router Alert needs CAP_NET_RAW at init on Linux
 
 
 [igmpproxy]: https://github.com/pali/igmpproxy

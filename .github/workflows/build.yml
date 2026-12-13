@@ -96,7 +96,8 @@ jobs:
           path: test/*
 
   freebsd:
-    # Verify the build on FreeBSD, the tests need Linux network namespaces
+    # Verify the build on FreeBSD, with a smoke test.  The tests of make
+    # check need Linux network namespaces.
     name: freebsd
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -119,3 +120,6 @@ jobs:
           make -j3
           ./src/smcrouted -h
           ./src/smcroutectl -h
+      - name: Smoke test
+        run: |
+          sudo sh test/freebsd.sh
