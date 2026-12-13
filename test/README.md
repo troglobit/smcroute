@@ -12,7 +12,7 @@ them out.  Required tools to be installed and available in `$PATH`:
 
 Without the following, the tests that use them are skipped:
 
-  - `python3`, for the JSON test
+  - `jq`, for the JSON test
   - `iptables`, for the 1:1 NAT test
   - `valgrind`, for the memleak test
 

@@ -34,7 +34,7 @@ if [ $rc -eq 0 ]; then
     fi
 fi
 
-for cmd in python3 valgrind iptables; do
+for cmd in jq valgrind iptables; do
     command -v $cmd >/dev/null && continue
     missing "Cannot find $cmd, some tests will be skipped."
 done

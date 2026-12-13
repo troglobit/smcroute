@@ -6,30 +6,23 @@
 # shellcheck source=/dev/null
 . "$(dirname "$0")/lib.sh"
 
-check_dep python3
+check_dep jq
 
 CTL="../src/smcroutectl -u /tmp/$NM/sock"
 
-# Validate JSON parses, optionally apply a path check via python (read
-# from $PYEXPR to avoid the shell mangling embedded quotes).
+# Verify that the output is JSON and that the jq filter is true for it
 check_json()
 {
 	label=$1
 	output=$2
-	PYEXPR=$3
-	export PYEXPR
+	filter=$3
 
 	echo "--- $label ---"
 	echo "$output"
-	echo "$output" | python3 -c 'import json, sys; json.loads(sys.stdin.read())' \
+	echo "$output" | jq -e . >/dev/null \
 		|| FAIL "$label: output is not valid JSON"
-	if [ -n "$PYEXPR" ]; then
-		echo "$output" | python3 -c '
-import json, os, sys
-d = json.loads(sys.stdin.read())
-assert eval(os.environ["PYEXPR"]), "predicate failed"' \
-			|| FAIL "$label: $PYEXPR"
-	fi
+	echo "$output" | jq -e "$filter" >/dev/null \
+		|| FAIL "$label: $filter"
 }
 
 print "Creating world ..."
@@ -58,38 +51,38 @@ print "Validating JSON output for each show subcommand ..."
 
 check_json "show interfaces" \
 	"$($CTL -j show interfaces)" \
-	"any(i['name'] == 'a1' and i['vif'] == 0 and i['ttl-threshold'] == 1 and i['mrdisc'] is False \
-	     and i['query-interval'] is None for i in d['interfaces']) \
-	 and any(i['name'] == 'a2' and i['ttl-threshold'] == 3 and i['query-interval'] == 30 for i in d['interfaces'])"
+	'any(.interfaces[]; .name == "a1" and .vif == 0 and ."ttl-threshold" == 1 and .mrdisc == false
+	     and has("query-interval") and ."query-interval" == null)
+	 and any(.interfaces[]; .name == "a2" and ."ttl-threshold" == 3 and ."query-interval" == 30)'
 
 check_json "show groups" \
 	"$($CTL -j show groups)" \
-	"any(g['group'] == '225.1.1.1' and g['iif'] == 'a1' for g in d['groups']['conf'])"
+	'any(.groups.conf[]; .group == "225.1.1.1" and .iif == "a1")'
 
 check_json "show routes" \
 	"$($CTL -j show routes)" \
-	"any(r['group'] == '225.3.3.3' and r['iif'] == 'a1' and r['oifs'] == ['a2'] for r in d['routes']['asm']) \
-	 and any(r['group'] == '225.4.4.4' and r['source'] == '10.0.0.5' and r['packets'] == 0 and r['bytes'] == 0 \
-	         and r['wrong-if'] == 0 for r in d['routes']['ssm'])"
+	'any(.routes.asm[]; .group == "225.3.3.3" and .iif == "a1" and .oifs == ["a2"])
+	 and any(.routes.ssm[]; .group == "225.4.4.4" and .source == "10.0.0.5" and .packets == 0 and .bytes == 0
+	         and ."wrong-if" == 0)'
 
 if [ -n "$PROXY" ]; then
 	check_json "show members" \
 	"$($CTL -j show members)" \
-	"any(i['name'] == 'a2' and i['role'] == 'downstream' and i['igmp-querier'] == '20.0.0.1' for i in d['members']['interfaces']) \
-	 and d['members']['groups'] == []"
+	'any(.members.interfaces[]; .name == "a2" and .role == "downstream" and ."igmp-querier" == "20.0.0.1")
+	 and .members.groups == []'
 	check_json "show querier" \
 	"$($CTL -j show querier)" \
-	"any(q['interface'] == 'a2' and q['family'] == 'ipv4' and q['state'] == 'up' and q['querier'] == '20.0.0.1' \
-	     and q['interval'] == 30 and q['version'] == 3 and q['timeout'] is None for q in d['querier'])"
+	'any(.querier[]; .interface == "a2" and .family == "ipv4" and .state == "up" and .querier == "20.0.0.1"
+	     and .interval == 30 and .version == 3 and has("timeout") and .timeout == null)'
 else
 	print "Built without proxy support, skipping show members and show querier"
 fi
 check_json "show pending" \
 	"$($CTL -j show pending)" \
-	"any(p['iif'] == 'wg0' and p['group'] == '239.5.5.5' and p['oifs'] == ['a2'] for p in d['pending'])"
+	'any(.pending[]; .iif == "wg0" and .group == "239.5.5.5" and .oifs == ["a2"])'
 
 check_json "show (default = routes)" \
 	"$($CTL -j show)" \
-	"'routes' in d and 'asm' in d['routes'] and 'ssm' in d['routes'] and 'kernel' in d['routes']"
+	'.routes | has("asm") and has("ssm") and has("kernel")'
 
 OK
