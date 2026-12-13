@@ -38,4 +38,10 @@ print "Verifying a message with length zero is dropped ..."
 printf '\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0' | socat - "UNIX-CONNECT:/tmp/$NM/sock"
 alive "smcrouted does not answer after a message with length zero"
 
+# struct ipc_msg, little endian: len 16, cmd 's', count 0
+print "Verifying a client that closes before the reply ..."
+printf '\020\0\0\0\0\0\0\0s\0\0\0\0\0\0\0' | socat -u - "UNIX-CONNECT:/tmp/$NM/sock"
+sleep 0.5
+alive "smcrouted does not answer after a client closed early"
+
 OK

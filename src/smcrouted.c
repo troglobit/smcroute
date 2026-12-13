@@ -137,6 +137,9 @@ static void signal_init(void)
 	    sigaction(SIGTERM, &sa, NULL) ||
 	    sigaction(SIGINT,  &sa, NULL))
 		smclog(LOG_WARNING, "Failed setting up signal handlers: %s", strerror(errno));
+
+	/* an IPC client may go away before it has read the reply */
+	signal(SIGPIPE, SIG_IGN);
 }
 
 static void server_exit(void *arg)

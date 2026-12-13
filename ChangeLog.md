@@ -76,6 +76,9 @@ All notable changes to the project are documented in this file.
   descriptor limit but waited for events with `select()`, which is
   limited to descriptors below 1024.  It now uses `poll()`
 - An IPC message shorter than its header was not rejected
+- `smcrouted` was killed by `SIGPIPE` when an IPC client closed the
+  socket before reading the reply, e.g., `smcroutectl show` interrupted
+  with Ctrl-C.  Not when started by systemd, which ignores the signal
 - `smcrouted` waited for an IPC client to send its command, and to read
   the reply, for as long as it stayed connected.  A client now gets one
   second
