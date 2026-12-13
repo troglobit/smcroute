@@ -34,7 +34,7 @@
 
 #include "log.h"
 
-static const char *username = NULL;
+static char *username = NULL;
 
 
 static int whoami(const char *user, const char *group, uid_t *uid, gid_t *gid)
@@ -64,7 +64,9 @@ static int whoami(const char *user, const char *group, uid_t *uid, gid_t *gid)
 	}
 
 	/* Valid user */
-	username = user;
+	username = strdup(user);
+	if (!username)
+		return -1;
 
 	return 0;
 }

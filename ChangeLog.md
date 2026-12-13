@@ -84,6 +84,8 @@ All notable changes to the project are documented in this file.
 - A `.conf` file that includes itself never finished loading, `include`
   can now nest eight levels deep.  An `include` without a file pattern
   is reported as a parse error
+- With `-p USER`, the supplementary groups of `USER` were not always
+  set
 - `smcrouted` waited for an IPC client to send its command, and to read
   the reply, for as long as it stayed connected.  A client now gets one
   second
