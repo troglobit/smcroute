@@ -210,9 +210,13 @@ void igmp_recv(int ifindex, uint8_t *buf, size_t len)
 	}
 
 	inet_addr_set(&group, &igmp->igmp_group);
-	smclog(LOG_DEBUG, "IGMP type 0x%02x from %s to %s on %s, group %s", igmp->igmp_type, s1,
-	       inet_ntop(AF_INET, &ip->ip_dst, s2, sizeof(s2)), iface->ifname,
-	       inet_addr2str(&group, s3, sizeof(s3)));
+	inet_ntop(AF_INET, &ip->ip_dst, s2, sizeof(s2));
+	if (igmp->igmp_type == IGMP_V3_MEMBERSHIP_REPORT)
+		smclog(LOG_DEBUG, "IGMP type 0x%02x from %s to %s on %s", igmp->igmp_type, s1, s2,
+		       iface->ifname);
+	else
+		smclog(LOG_DEBUG, "IGMP type 0x%02x from %s to %s on %s, group %s", igmp->igmp_type, s1, s2,
+		       iface->ifname, inet_addr2str(&group, s3, sizeof(s3)));
 
 	switch (igmp->igmp_type) {
 	case IGMP_MEMBERSHIP_QUERY:
