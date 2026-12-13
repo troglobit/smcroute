@@ -48,7 +48,11 @@ ip -6 mroute | grep -q "(2001:1::1,ff2e::42)"
 [ $? -eq 0 ] || FAIL "Failed learning IPv6 (*,G) route"
 
 print "Verifying (*,G) flush, please wait ... "
-sleep 11
+# Flushed at the first cache timeout, every 10 sec, with the route idle 10 sec
+for _ in $(seq 22); do
+    ip mroute | grep -q "(10.0.0.1,225.1.2.3)" || break
+    sleep 1
+done
 show_mroute
 ip mroute | grep -q "(10.0.0.1,225.1.2.3)"
 [ $? -eq 1 ] || FAIL "Failed flushing IPv4 (*,G) route"
