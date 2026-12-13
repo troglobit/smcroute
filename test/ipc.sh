@@ -34,4 +34,8 @@ echo $! >> "/tmp/$NM/PIDs"
 sleep 0.5
 alive "smcrouted stalled by an idle client"
 
+print "Verifying a message with length zero is dropped ..."
+printf '\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0' | socat - "UNIX-CONNECT:/tmp/$NM/sock"
+alive "smcrouted does not answer after a message with length zero"
+
 OK

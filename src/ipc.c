@@ -301,6 +301,11 @@ int ipc_parse(const char *buf, size_t sz, void* msg_buf)
 		memcpy(msg_buf, buf, sizeof(struct ipc_msg));
 		msg = (struct ipc_msg*)msg_buf;
 
+		if (msg->len < sizeof(struct ipc_msg)) {
+			errno = EBADMSG;
+			return 1;
+		}
+
 		/* enough bytes to extract just one message? */
 		if (sz >= msg->len) {
 			size_t i, count;

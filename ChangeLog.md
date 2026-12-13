@@ -75,6 +75,7 @@ All notable changes to the project are documented in this file.
   one socket holds 20, were not handled.  `smcrouted` raises its file
   descriptor limit but waited for events with `select()`, which is
   limited to descriptors below 1024.  It now uses `poll()`
+- An IPC message shorter than its header was not rejected
 - `smcrouted` waited for an IPC client to send its command, and to read
   the reply, for as long as it stayed connected.  A client now gets one
   second
