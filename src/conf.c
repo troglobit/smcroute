@@ -59,6 +59,8 @@
 		smclog(LOG_INFO, "ipc: " fmt, ##args);			\
 	} while (0)
 
+#define MAX_INCLUDE_DEPTH 8
+
 #define WARN(fmt, args...) do {						\
 	if (conf)							\
 		smclog(LOG_WARNING, "%s line %zu: " fmt, conf->file,	\
@@ -567,9 +569,18 @@ int conf_parse(struct conf *conf, int do_vifs)
 			break;
 
 		case INCLUDE:
+			if (!include) {
+				WARN("include missing file pattern");
+				break;
+			}
+			if (conf->depth >= MAX_INCLUDE_DEPTH) {
+				WARN("include nested too deep, max %d, skipping %s", MAX_INCLUDE_DEPTH, include);
+				break;
+			}
+			memset(&gl, 0, sizeof(gl));
 			glob(include, 0, NULL, &gl);
 			for (i = 0; i < gl.gl_pathc; i++) {
-				struct conf inc = { .file = gl.gl_pathv[i] };
+				struct conf inc = { .file = gl.gl_pathv[i], .depth = conf->depth + 1 };
 
 				smclog(LOG_DEBUG, "Glob expansion to %s ...", gl.gl_pathv[i]);
 				if (conf_parse(&inc, do_vifs))

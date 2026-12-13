@@ -13,6 +13,7 @@
 struct conf {
 	const char   *file;
 	size_t        lineno;
+	int           depth;		/* of include */
 };
 
 extern int conf_vrfy;

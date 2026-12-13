@@ -92,5 +92,11 @@ rm "/tmp/$NM/b.foo"
 activate
 check_output 1 "(10.0.0.2,225.1.2.1)" "Failed removing old route from b.foo"
 
+################################################################ Include loop
+print "Making a.foo include itself ..."
+echo "include /tmp/$NM/a.foo" >> "/tmp/$NM/a.foo"
+activate
+check_output 0 "(10.0.0.1,225.1.2.3)" "Failed reading a.foo that includes itself"
+
 ########################################################################### DONE
 OK
