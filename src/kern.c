@@ -492,7 +492,7 @@ int kern_mroute_init(int table_id, void (*cb)(int, void *), void *arg)
 #if defined(__linux__) && defined(ENABLE_PROXY)
 	/* send only, protocol 0 receives nothing, needs CAP_NET_RAW before dropping root */
 	if (sdp < 0) {
-		sdp = socket(AF_PACKET, SOCK_DGRAM, 0);
+		sdp = socket(AF_PACKET, SOCK_DGRAM | SOCK_CLOEXEC, 0);
 		if (sdp < 0)
 			smclog(LOG_WARNING, "Failed creating packet socket, no proxy queries: %s", strerror(errno));
 	}
