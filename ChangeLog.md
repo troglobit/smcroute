@@ -59,6 +59,8 @@ All notable changes to the project are documented in this file.
 
 - IPv6 multicast routing was not set up when IPv4 multicast routing
   was unavailable, e.g., on a kernel without `CONFIG_IP_MROUTE`
+- The first multicast router advertisement after startup announced the
+  default interval, 20 sec, instead of the one set with `-m SEC`
 - Fix #225: stack buffer overflow, and possible daemon crash, when
   adding a `(*,G)` multicast route with the maximum number (32) of
   outbound interfaces.  Also hardens the same code path against a

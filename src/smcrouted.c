@@ -149,7 +149,6 @@ static void server_exit(void *arg)
 static int server_loop(void)
 {
 	script_init(script);
-	mrdisc_init(interval);
 
 	while (running) {
 		if (reloading) {
@@ -220,6 +219,7 @@ static int start_server(void)
 	mcgroup_init();
 	ipc_init(sock_file);
 	ifevent_init();
+	mrdisc_init(interval);
 
 	conf_read(conf_file, do_vifs);
 

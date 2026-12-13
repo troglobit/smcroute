@@ -76,11 +76,13 @@ adv4=$(replies "> 224.0.0.106  *mrdisc advert" "> 224.0.0.2  *mrdisc solicit")
 adv6=$(replies "> ff02::6a  *mrdisc advert"    "> ff02::2  *mrdisc solicit")
 term4=$(frames "> 224.0.0.106  *mrdisc term"   | grep -c .)
 term6=$(frames "> ff02::6a  *mrdisc term"      | grep -c .)
+other=$(grep "mrdisc advert" "/tmp/$NM/ctrl" | grep -vc "interval 4$")
 echo " => IPv4 advertisements, total and solicited: $adv4, expected >= 4 and 1"
 echo " => IPv6 advertisements, total and solicited: $adv6, expected >= 4 and 1"
 echo " => $term4 IPv4 and $term6 IPv6 terminations, expected 2 and 2"
+echo " => $other advertisements with another interval than 4, expected 0"
 
 [ "${adv4% *}" -ge 4 ] && [ "${adv4#* }" -eq 1 ] && \
 [ "${adv6% *}" -ge 4 ] && [ "${adv6#* }" -eq 1 ] && \
-[ "$term4" -eq 2 ] && [ "$term6" -eq 2 ] && OK
+[ "$term4" -eq 2 ] && [ "$term6" -eq 2 ] && [ "$other" -eq 0 ] && OK
 FAIL
