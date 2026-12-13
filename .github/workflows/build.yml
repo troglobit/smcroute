@@ -100,18 +100,22 @@ jobs:
     name: freebsd
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    defaults:
+      run:
+        shell: cpa.sh {0}
     steps:
       - uses: actions/checkout@v6
-      - name: Build on FreeBSD
-        uses: vmactions/freebsd-vm@v1
+      - name: Start FreeBSD
+        uses: cross-platform-actions/action@v1.8.0
         with:
-          usesh: true
-          prepare: |
-            pkg install -y autoconf automake libtool pkgconf
-          run: |
-            set -e
-            ./autogen.sh
-            ./configure
-            make -j3
-            ./src/smcrouted -h
-            ./src/smcroutectl -h
+          operating_system: freebsd
+          version: '15.1'
+      - name: Build
+        run: |
+          set -e
+          sudo pkg install -y autoconf automake libtool pkgconf
+          ./autogen.sh
+          ./configure
+          make -j3
+          ./src/smcrouted -h
+          ./src/smcroutectl -h
