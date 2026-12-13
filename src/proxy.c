@@ -1060,7 +1060,7 @@ static struct proxy_iface *downstream(struct iface *iface, inet_addr_t *group)
 	pif = pif_find(iface);
 	if (!pif || pif->role != PROXY_DOWNSTREAM)
 		return NULL;
-	if (is_linklocal_mcast(group))
+	if (!is_multicast(group) || is_linklocal_mcast(group))
 		return NULL;
 	if (!allowed(iface, group))
 		return NULL;
