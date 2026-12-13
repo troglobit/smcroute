@@ -156,7 +156,7 @@ static int server_loop(void)
 			reloading = 0;
 		}
 
-		socket_poll(NULL);
+		socket_poll(-1);
 	}
 
 	return 0;

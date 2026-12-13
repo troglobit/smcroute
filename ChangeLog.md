@@ -69,6 +69,10 @@ All notable changes to the project are documented in this file.
   outbound interface, which the fix for #143 took for a moved sender
 - The first multicast router advertisement after startup announced the
   default interval, 20 sec, instead of the one set with `-m SEC`
+- More than about 1000 open sockets, e.g., from 20000 `mgroup` joins,
+  one socket holds 20, were not handled.  `smcrouted` raises its file
+  descriptor limit but waited for events with `select()`, which is
+  limited to descriptors below 1024.  It now uses `poll()`
 - Fix #225: stack buffer overflow, and possible daemon crash, when
   adding a `(*,G)` multicast route with the maximum number (32) of
   outbound interfaces.  Also hardens the same code path against a

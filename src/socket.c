@@ -31,11 +31,14 @@
 #include <time.h>
 #include <unistd.h>
 #include <netinet/in.h>
-#include <sys/select.h>
+#include <poll.h>
 #include <sys/socket.h>
 #include <sys/types.h>
 
 #include "log.h"
+#include "util.h"
+
+#define MAX_POLL 16	/* sockets with a callback */
 
 struct sock {
 	LIST_ENTRY(sock) link;
@@ -46,14 +49,8 @@ struct sock {
 	void *arg;
 };
 
-static int max_fdnum = -1;
 static LIST_HEAD(slist, sock) sock_list = LIST_HEAD_INITIALIZER();
 
-
-int nfds(void)
-{
-	return max_fdnum + 1;
-}
 
 /*
  * register socket/fd/pipe created elsewhere, optional callback
@@ -76,10 +73,6 @@ int socket_register(int sd, void (*cb)(int, void *), void *arg)
 #if !defined(HAVE_SOCK_CLOEXEC) && defined(HAVE_FCNTL_H)
 	fcntl(sd, F_SETFD, fcntl(sd, F_GETFD) | FD_CLOEXEC);
 #endif
-
-	/* Keep track for select() */
-	if (sd > max_fdnum)
-		max_fdnum = sd;
 
 	return sd;
 }
@@ -148,30 +141,47 @@ int socket_close(int sd)
 	return -1;
 }
 
-int socket_poll(struct timeval *timeout)
+static struct sock *find(int sd)
 {
-	int num;
-	fd_set fds;
 	struct sock *entry;
 
-	FD_ZERO(&fds);
-	LIST_FOREACH(entry, &sock_list, link)
-		FD_SET(entry->sd, &fds);
-
-	num = select(nfds(), &fds, NULL, NULL, timeout);
-	if (num <= 0) {
-		/* Log all errors, except when signalled, ignore failures. */
-		if (num < 0 && EINTR != errno)
-			smclog(LOG_WARNING, "Failed select(): %s", strerror(errno));
-
-		return num;
+	LIST_FOREACH(entry, &sock_list, link) {
+		if (entry->sd == sd)
+			return entry;
 	}
 
+	return NULL;
+}
+
+/* Wait for input, at most @timeout msec, -1 for no limit, and run the callbacks */
+int socket_poll(int timeout)
+{
+	struct pollfd pfd[MAX_POLL];
+	struct sock *entry;
+	size_t i, cnt = 0;
+	int num;
+
+	/* only sockets with a callback, the group sockets can be many */
 	LIST_FOREACH(entry, &sock_list, link) {
-		if (!FD_ISSET(entry->sd, &fds))
+		if (!entry->cb || cnt == NELEMS(pfd))
 			continue;
 
-		if (entry->cb)
+		pfd[cnt].fd     = entry->sd;
+		pfd[cnt].events = POLLIN;
+		cnt++;
+	}
+
+	num = poll(pfd, cnt, timeout);
+	if (num < 0 && EINTR != errno)
+		smclog(LOG_WARNING, "Failed poll(): %s", strerror(errno));
+
+	for (i = 0; num > 0 && i < cnt; i++) {
+		if (!pfd[i].revents)
+			continue;
+
+		/* an earlier callback may have closed it */
+		entry = find(pfd[i].fd);
+		if (entry && entry->cb)
 			entry->cb(entry->sd, entry->arg);
 	}
 
