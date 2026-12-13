@@ -179,7 +179,7 @@ void igmp_recv(int ifindex, uint8_t *buf, size_t len)
 	struct igmp *igmp;
 	struct in_addr saddr;
 	struct ip *ip;
-	size_t hlen, dlen;
+	size_t hlen, tlen, dlen;
 	int mrt, gen;
 
 	iface = iface_find(ifindex);
@@ -191,9 +191,10 @@ void igmp_recv(int ifindex, uint8_t *buf, size_t len)
 	if (hlen < sizeof(*ip) || hlen > len)
 		return;
 
-	dlen = ntohs(ip->ip_len) - hlen;
-	if (dlen < IGMP_MINLEN || hlen + dlen > len)
+	tlen = ntohs(ip->ip_len);
+	if (tlen < hlen + IGMP_MINLEN || tlen > len)
 		return;
+	dlen = tlen - hlen;
 
 	/* our own, looped back */
 	if (iface->inaddr.s_addr && ip->ip_src.s_addr == iface->inaddr.s_addr)
