@@ -36,6 +36,9 @@ All notable changes to the project are documented in this file.
   prefix decides
 - `proxy-limit NUM` sets how many memberships the IGMP/MLD proxy keeps,
   4096 by default, 0 for no limit
+- `smcroute.service` limits `smcrouted`, and with it the `-e` script,
+  to the capabilities and address families it needs, and protects
+  kernel modules, kernel logs, the clock, host name and devices
 - New configure option `--with-group=NAME` sets the group of the IPC
   socket, for the members of, e.g., `wheel` to run `smcroutectl`
 - `smcroutectl -j show routes` lists packets, bytes and wrong-if for
