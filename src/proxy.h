@@ -60,8 +60,8 @@ int  proxy_show_querier(int sd, enum show_mode mode);
 #define proxy_reload_end()
 #define proxy_exit()
 #define proxy_sync(iface)
-#define proxy_oifs(kern)        0
-#define proxy_topology(bridge, port)
+static inline int  proxy_oifs(struct mroute *kern)       { (void)kern; return 0; }
+static inline void proxy_topology(int bridge, int port) { (void)bridge; (void)port; }
 #define proxy_show(sd, mode)    1
 #define proxy_show_querier(sd, mode) 1
 #endif
