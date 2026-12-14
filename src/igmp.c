@@ -45,6 +45,7 @@ static void addr_from_wire(inet_addr_t *addr, const uint8_t *ptr, size_t alen)
 		return;
 	}
 #endif
+	(void)alen;
 	{
 		struct in_addr in;
 

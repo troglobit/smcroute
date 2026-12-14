@@ -329,6 +329,7 @@ static int local_addr(struct iface *iface, int family, inet_addr_t *addr)
 		return 1;
 	}
 #endif
+	(void)family;
 	if (!iface->inaddr.s_addr)
 		return 0;
 

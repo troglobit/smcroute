@@ -264,6 +264,7 @@ static struct iface *find_by_vif(vifi_t vif)
 	return NULL;
 }
 
+#ifdef HAVE_IPV6_MULTICAST_HOST
 static struct iface *find_by_mif(mifi_t mif)
 {
 	struct iface *iface;
@@ -275,6 +276,7 @@ static struct iface *find_by_mif(mifi_t mif)
 
 	return NULL;
 }
+#endif
 
 /**
  * iface_find_by_inbound - Find iface by route's inbound VIF
@@ -416,6 +418,7 @@ vifi_t iface_get_vif(int af_family, struct iface *iface)
 	if (af_family == AF_INET6)
 		return iface->mif;
 #endif
+	(void)af_family;
 	return iface->vif;
 }
 

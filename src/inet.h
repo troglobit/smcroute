@@ -84,6 +84,7 @@ static inline int    inet_max_len   (inet_addr_t *addr)
 	if (addr->ss_family == AF_INET6)
 		return 128;
 #endif
+	(void)addr;
 	return 32;
 }
 

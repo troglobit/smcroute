@@ -51,11 +51,13 @@
  * Receives IGMP packets and upcall messages from the kernel.
  */
 static int sd4 = -1;
+#ifdef HAVE_IPV6_MULTICAST_HOST
 /*
  * Raw ICMPv6 socket used as interface for the IPv6 mrouted API.
  * Receives MLD packets and upcall messages from the kenrel.
  */
 static int sd6 = -1;
+#endif
 
 /* Router Alert for queries, RFC 3376 §4.1.3 and RFC 3810 §5 */
 static const uint8_t ra4[4] = { IPOPT_RA, 4, 0, 0 };
@@ -79,10 +81,12 @@ static struct {
 	struct iface *iface;
 } vif_list[MAX_MC_VIFS];
 
+#ifdef HAVE_IPV6_MULTICAST_HOST
 /* IPv6 internal virtual interfaces (VIF) descriptor vector */
 static struct mif {
 	struct iface *iface;
 } mif_list[MAX_MC_VIFS];
+#endif
 
 
 /*
