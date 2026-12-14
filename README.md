@@ -446,6 +446,16 @@ Both `libcap-dev` and `pkg-config` are required.
           will issue a warning if `libcap` is missing.  This can be
           silenced with `configure --without-libcap`
 
+### IPC Socket Group
+
+`smcroutectl` talks to `smcrouted` over a UNIX domain socket, created
+with mode 0660 and owned by root, or by the user and group from `-p
+USER:GROUP`.  To let the members of a group, e.g., `wheel`, run
+`smcroutectl` without being root:
+
+    ./configure --with-group=wheel
+
+
 ### Integration with systemd
 
 For systemd integration `libsystemd-dev` and `pkg-config` are required.

@@ -22,6 +22,7 @@
  */
 
 #include <errno.h>
+#include <grp.h>
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -29,6 +30,7 @@
 #include <netinet/in.h>
 #include <sys/types.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/un.h>
 
 #include "ipc.h"
@@ -138,17 +140,35 @@ static void ipc_accept(int sd, void *arg)
 	close(client);
 }
 
+static gid_t ipc_group(gid_t gid)
+{
+#ifdef IPC_GROUP
+	struct group *gr = getgrnam(IPC_GROUP);
+
+	if (gr)
+		return gr->gr_gid;
+
+	smclog(LOG_WARNING, "Group %s not found, using GID %d for IPC socket", IPC_GROUP, gid);
+#endif
+	return gid;
+}
+
 /**
  * ipc_init - Initialise an IPC server socket
  * @path: Path to UNIX domain socket
+ * @uid:  Owner of the socket
+ * @gid:  Group of the socket, unless built --with-group=NAME
+ *
+ * The socket is created with mode 0660.
  *
  * Returns:
  * The socket descriptor, or -1 on error with @errno set.
  */
-int ipc_init(char *path)
+int ipc_init(char *path, uid_t uid, gid_t gid)
 {
 	socklen_t len;
-	int sd;
+	mode_t mask;
+	int sd, rc;
 
 	if (strlen(RUNSTATEDIR) + strlen(ident) + 11 >= sizeof(sun.sun_path)) {
 		smclog(LOG_ERR, "Too long socket path, max %zd chars", sizeof(sun.sun_path));
@@ -171,11 +191,19 @@ int ipc_init(char *path)
 	smclog(LOG_DEBUG, "Binding IPC socket to %s", sun.sun_path);
 
 	len = offsetof(struct sockaddr_un, sun_path) + strlen(sun.sun_path);
-	if (bind(sd, (struct sockaddr *)&sun, len) < 0 || listen(sd, 1)) {
+	mask = umask(0117);
+	rc = bind(sd, (struct sockaddr *)&sun, len);
+	umask(mask);
+	if (rc < 0 || listen(sd, 1)) {
 		smclog(LOG_WARNING, "Failed binding IPC socket, client disabled: %s", strerror(errno));
 		socket_close(sd);
 		return -1;
 	}
+
+	gid = ipc_group(gid);
+	if (chown(sun.sun_path, uid, gid))
+		smclog(LOG_WARNING, "Failed setting owner %d:%d on %s: %s", uid, gid,
+		       sun.sun_path, strerror(errno));
 	ipc_socket = sd;
 
 	return sd;

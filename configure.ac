@@ -68,6 +68,9 @@ AC_ARG_ENABLE([proxy],
 AC_ARG_WITH([libcap],
 	AS_HELP_STRING([--without-libcap], [disable libcap, -p USER:GROUP drop-privs support]),,
 	[with_libcap=auto])
+AC_ARG_WITH([group],
+	AS_HELP_STRING([--with-group=NAME], [Group of the IPC socket, default: group of the daemon]),
+	[group=$withval], [group=no])
 AC_ARG_WITH([systemd],
 	[AS_HELP_STRING([--with-systemd=DIR], [Directory for systemd service files])],,
 	[with_systemd=auto])
@@ -236,6 +239,11 @@ AS_IF([test "x$ac_cv_header_sys_capability_h" = "xno"], [
 	])
 	with_libcap=no])
 
+AS_IF([test "x$group" = "xyes"], [
+	AC_MSG_ERROR([--with-group requires a group name])])
+AS_IF([test "x$group" != "xno"], [
+	AC_DEFINE_UNQUOTED(IPC_GROUP, "$group", [Group of the IPC socket])])
+
 # Workaround for as-of-yet unreleased runstatedir support, planned for
 # autoconf 2.70, which some major distros have backported.
 AS_IF([test -z "$runstatedir"], runstatedir="$localstatedir/run")
@@ -264,6 +272,7 @@ cat <<EOF
   MRDISC RFC4286.: $enable_mrdisc
   Proxy RFC4605..: $enable_proxy
   libcap.........: $with_libcap
+  IPC group......: $group
   systemd........: $with_systemd
   libsystemd.....: $with_libsystemd
   Unit tests.....: $ac_enable_test

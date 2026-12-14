@@ -1,5 +1,5 @@
 EXTRA_DIST         = adv.sh basic.sh batch.sh bridge.sh busy.sh contin.sh deps.sh dyn.sh expire.sh filter.sh freebsd.sh gre.sh ipv6.sh
-EXTRA_DIST        += include.sh isolated.sh join.sh joinlen.sh json.sh lib.sh
+EXTRA_DIST        += include.sh ipc.sh isolated.sh join.sh joinlen.sh json.sh lib.sh
 EXTRA_DIST        += leave.sh lost.sh multi.sh mem.sh mrcache.sh mrdisc.sh overlap.sh pending.sh
 EXTRA_DIST        += poison.sh proxy.sh proxyq.sh querier.sh reload.sh reload6.sh timers.sh topo.sh upstream.sh vlan.sh vrfy.sh wrongvif.sh
 CLEANFILES         = *~ *.trs *.log
@@ -22,6 +22,7 @@ TESTS             += contin.sh
 TESTS             += dyn.sh
 TESTS             += gre.sh
 TESTS             += include.sh
+TESTS             += ipc.sh
 TESTS             += ipv6.sh
 TESTS             += isolated.sh
 TESTS             += join.sh

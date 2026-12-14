@@ -3,8 +3,9 @@
 #define SMCROUTE_IPC_H_
 
 #include "config.h"
+#include <sys/types.h>
 
-int   ipc_init    (char *path);
+int   ipc_init    (char *path, uid_t uid, gid_t gid);
 void  ipc_exit    (void);
 
 int     ipc_send   (int sd, const char *buf, size_t len);

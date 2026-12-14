@@ -1,0 +1,24 @@
+#!/bin/sh
+# Verifies the IPC socket of smcrouted
+
+# shellcheck source=/dev/null
+. "$(dirname "$0")/lib.sh"
+
+print "Creating world ..."
+ip link add a1 type dummy
+ip link set a1 multicast on
+ip link set a1 up
+ip addr add 10.0.0.1/24 dev a1
+ip -br a
+
+print "Starting smcrouted with umask 0 ..."
+touch "/tmp/$NM/conf"
+(umask 0; exec ../src/smcrouted -f "/tmp/$NM/conf" -n -P "/tmp/$NM/pid" -l debug -u "/tmp/$NM/sock") &
+sleep 1
+
+print "Verifying mode of the IPC socket ..."
+mode=$(stat -c %a "/tmp/$NM/sock")
+ls -l "/tmp/$NM/sock"
+[ "$mode" = "660" ] || FAIL "IPC socket has mode $mode, expected 660"
+
+OK

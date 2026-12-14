@@ -217,6 +217,14 @@ sufficient, e.g. for testing.  The default depends on how
 .Nm
 is configured at build time, see
 .Sx FILES .
+.Pp
+The socket is created with mode 0660.  It is owned by root, or by the
+user and group from
+.Fl p Ar USER:GROUP .
+A build configured
+.Cm --with-group=NAME
+always sets that group, so its members can use
+.Nm smcroutectl .
 .It Fl v
 Show program version and support information.
 .El

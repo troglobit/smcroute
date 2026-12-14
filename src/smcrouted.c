@@ -217,7 +217,7 @@ static int start_server(void)
 	atexit(clean);
 	signal_init();
 	mcgroup_init();
-	ipc_init(sock_file);
+	ipc_init(sock_file, uid, gid);
 	ifevent_init();
 	mrdisc_init(interval);
 

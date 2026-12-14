@@ -34,6 +34,8 @@ All notable changes to the project are documented in this file.
 - Add `mfilter [from IFNAME] allow|deny group GROUP[/LEN]` to keep
   groups, e.g., SSDP, out of the IGMP/MLD proxy.  The longest matching
   prefix decides
+- New configure option `--with-group=NAME` sets the group of the IPC
+  socket, for the members of, e.g., `wheel` to run `smcroutectl`
 - `smcroutectl -j show routes` lists packets, bytes and wrong-if for
   the routes in the kernel
 - `smcroutectl -j show interfaces` lists the `phyint` settings:
@@ -73,6 +75,9 @@ All notable changes to the project are documented in this file.
   one socket holds 20, were not handled.  `smcrouted` raises its file
   descriptor limit but waited for events with `select()`, which is
   limited to descriptors below 1024.  It now uses `poll()`
+- The IPC socket got its permissions from the umask `smcrouted` was
+  started with.  It is now created with mode 0660, owned by root or by
+  the user and group from `-p USER:GROUP`
 - Fix #225: stack buffer overflow, and possible daemon crash, when
   adding a `(*,G)` multicast route with the maximum number (32) of
   outbound interfaces.  Also hardens the same code path against a
