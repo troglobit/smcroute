@@ -21,4 +21,17 @@ mode=$(stat -c %a "/tmp/$NM/sock")
 ls -l "/tmp/$NM/sock"
 [ "$mode" = "660" ] || FAIL "IPC socket has mode $mode, expected 660"
 
+command -v socat >/dev/null || OK "Cannot find socat, skipping the client tests."
+
+alive()
+{
+    timeout 3 ../src/smcroutectl -u "/tmp/$NM/sock" show interfaces >/dev/null || FAIL "$1"
+}
+
+print "Verifying an idle client does not stall smcrouted ..."
+sleep 5 | socat - "UNIX-CONNECT:/tmp/$NM/sock" &
+echo $! >> "/tmp/$NM/PIDs"
+sleep 0.5
+alive "smcrouted stalled by an idle client"
+
 OK

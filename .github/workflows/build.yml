@@ -40,7 +40,7 @@ jobs:
           for i in 1 2 3; do
               sudo timeout 120 apt-get -y update && break
           done
-          sudo apt-get -y install pkg-config libsystemd-dev libcap-dev jq iptables valgrind
+          sudo apt-get -y install pkg-config libsystemd-dev libcap-dev jq iptables valgrind socat
       - name: Install mtools
         run: |
           git clone --depth 1 -b v3.3 https://github.com/troglobit/mtools /tmp/mtools

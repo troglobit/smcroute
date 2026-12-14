@@ -75,6 +75,9 @@ All notable changes to the project are documented in this file.
   one socket holds 20, were not handled.  `smcrouted` raises its file
   descriptor limit but waited for events with `select()`, which is
   limited to descriptors below 1024.  It now uses `poll()`
+- `smcrouted` waited for an IPC client to send its command, and to read
+  the reply, for as long as it stayed connected.  A client now gets one
+  second
 - The IPC socket got its permissions from the umask `smcrouted` was
   started with.  It is now created with mode 0660, owned by root or by
   the user and group from `-p USER:GROUP`

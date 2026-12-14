@@ -51,6 +51,9 @@ static int ipc_socket = -1;
  */
 #define CMD_MAX_WORDS (MAXVIFS + 3)
 
+/* For reading from and writing to a client, in seconds */
+#define IPC_TIMEOUT 1
+
 
 /* Receive command from the smcroutectl */
 static void ipc_read(int sd)
@@ -74,14 +77,17 @@ static void ipc_read(int sd)
 		ssize_t rc;
 
 		rc = ipc_receive(sd, buf + pos, sizeof(buf) - pos - 1, first_call);
-		first_call = 0;
 		if (rc <= 0) {
-			if (errno == EAGAIN)     /* no more data from client */
+			if (errno == EAGAIN) {   /* no more data from client */
+				if (first_call)
+					smclog(LOG_WARNING, "Timeout waiting for IPC message from client.");
 				return;
+			}
 			if (errno != ECONNRESET) /* Skip logging client disconnects */
 				smclog(LOG_WARNING, "Failed receiving IPC message from client: %s", strerror(errno));
 			return;
 		}
+		first_call = 0;
 
 		pos += rc;
 		if (pos > (int)sizeof(buf) - 1) {
@@ -128,6 +134,7 @@ static void ipc_read(int sd)
 
 static void ipc_accept(int sd, void *arg)
 {
+	struct timeval tv = { IPC_TIMEOUT, 0 };
 	socklen_t socklen = 0;
 	int client;
 
@@ -135,6 +142,10 @@ static void ipc_accept(int sd, void *arg)
 	client = accept(sd, NULL, &socklen);
 	if (client < 0)
 		return;
+
+	if (setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv)) ||
+	    setsockopt(client, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv)))
+		smclog(LOG_WARNING, "Failed setting IPC client timeout: %s", strerror(errno));
 
 	ipc_read(client);
 	close(client);
@@ -232,8 +243,11 @@ void ipc_exit(void)
  */
 int ipc_send(int sd, const char *buf, size_t len)
 {
-	if (write(sd, buf, len) != (ssize_t)len)
+	if (write(sd, buf, len) != (ssize_t)len) {
+		/* the rest of a reply fails at once, without the timeout */
+		shutdown(sd, SHUT_RDWR);
 		return -1;
+	}
 
 	return len;
 }
