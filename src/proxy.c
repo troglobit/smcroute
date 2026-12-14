@@ -39,7 +39,7 @@
 #include "util.h"
 
 /* smcroute.conf querier settings, timers in seconds, RFC 3376 §8 */
-enum { QUERY_INTERVAL, RESPONSE_INTERVAL, LAST_MEMBER_INTERVAL, ROBUSTNESS, ROUTER_TIMEOUT, TOPOLOGY_QUERY, ROUTER_ALERT };
+enum { QUERY_INTERVAL, RESPONSE_INTERVAL, LAST_MEMBER_INTERVAL, ROBUSTNESS, ROUTER_TIMEOUT, TOPOLOGY_QUERY, ROUTER_ALERT, PROXY_LIMIT };
 
 static struct {
 	const char *keyword;
@@ -52,6 +52,7 @@ static struct {
 	[ROUTER_TIMEOUT]       = { "router-timeout",                0,   0, 1, 1024 }, /* 0: derived */
 	[TOPOLOGY_QUERY]       = { "topology-query",                1,   1, 0,    1 },
 	[ROUTER_ALERT]         = { "router-alert",                  1,   1, 0,    1 },
+	[PROXY_LIMIT]          = { "proxy-limit",                4096, 4096, 0, 1000000 }, /* 0: none */
 };
 
 /* Joined on downstream interfaces to receive what hosts send to routers */
@@ -375,6 +376,9 @@ int proxy_role(struct iface *iface)
 	return pif ? pif->role : PROXY_NONE;
 }
 
+static int num_members;
+static int limit_logged;
+
 static struct member *member_find(struct proxy_iface *pif, inet_addr_t *group)
 {
 	struct member *m;
@@ -402,12 +406,21 @@ static struct member *member_get(struct proxy_iface *pif, inet_addr_t *group, in
 		return m;
 	}
 
+	if (settings[PROXY_LIMIT].val && num_members >= settings[PROXY_LIMIT].val) {
+		if (!limit_logged)
+			smclog(LOG_WARNING, "Reached proxy-limit %d, ignoring new memberships",
+			       settings[PROXY_LIMIT].val);
+		limit_logged = 1;
+		return NULL;
+	}
+
 	m = calloc(1, sizeof(*m));
 	if (!m) {
 		smclog(LOG_ERR, "Out of memory in %s()", __func__);
 		return NULL;
 	}
 
+	num_members++;
 	m->pif     = pif;
 	m->group   = *group;
 	m->exclude = exclude;
@@ -442,6 +455,8 @@ static void member_del(struct proxy_iface *pif, struct member *m)
 	}
 	TAILQ_REMOVE(&pif->members, m, link);
 	free(m);
+	num_members--;
+	limit_logged = 0;
 }
 
 static struct source *source_find(struct member *m, inet_addr_t *addr)

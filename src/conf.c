@@ -396,6 +396,7 @@ static int conf_phyint(struct conf *conf, int enable, char *iif, const struct ph
  *    router-timeout <1-1024>
  *    topology-query <on|off>
  *    router-alert <on|off>
+ *    proxy-limit <0-1000000>
  *    phyint IFNAME <enable|disable> [mrdisc] [upstream|downstream] [proxy-querier] [ttl-threshold <1-255>] [query-interval <1-1024>]
  *    mfilter  [from IFNAME] <allow|deny> group MCGROUP
  *    mgroup   from IFNAME [source ADDRESS] group MCGROUP

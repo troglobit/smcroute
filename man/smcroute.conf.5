@@ -103,6 +103,14 @@ IP option Router Alert on the queries sent, RFC 3376 \(sc4.1.3 and
 RFC 3810 \(sc5, on by default.  Turn it off for hosts whose IP stack
 hard-codes the IP header length and drops packets with options, seen
 in industrial devices.
+.It Cm proxy-limit Ar NUM
+Maximum number of memberships the IGMP/MLD proxy keeps, default 4096,
+the same as the multicast database of a Linux bridge.  A group counts
+once per
+.Cm downstream
+interface it has members on.  When the limit is reached reports for new
+groups are ignored, and logged once, until a membership times out.
+Known groups are not affected.  Use 0 for no limit.
 .It Cm topology-query on | off
 General query when a port of a bridge starts forwarding, on by
 default.  Link up, STP settling and a port added to the bridge all
@@ -352,6 +360,7 @@ etc.  Wildcards are available for inbound interfaces.
 #   router-timeout <1-1024>
 #   topology-query <on|off>
 #   router-alert <on|off>
+#   proxy-limit <0-1000000>
 #   phyint IFNAME <enable|disable> [mrdisc] [upstream|downstream] [proxy-querier] [ttl-threshold <1-255>] [query-interval <1-1024>]
 #   mfilter [from IFNAME] <allow|deny> group GROUP[/LEN]
 #   mgroup from IIF [source ADDR[/LEN]] group GROUP[/LEN]

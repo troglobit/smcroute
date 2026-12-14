@@ -34,6 +34,8 @@ All notable changes to the project are documented in this file.
 - Add `mfilter [from IFNAME] allow|deny group GROUP[/LEN]` to keep
   groups, e.g., SSDP, out of the IGMP/MLD proxy.  The longest matching
   prefix decides
+- `proxy-limit NUM` sets how many memberships the IGMP/MLD proxy keeps,
+  4096 by default, 0 for no limit
 - New configure option `--with-group=NAME` sets the group of the IPC
   socket, for the members of, e.g., `wheel` to run `smcroutectl`
 - `smcroutectl -j show routes` lists packets, bytes and wrong-if for
