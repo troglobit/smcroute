@@ -230,7 +230,10 @@ static int start_server(void)
 	notify_ready(pid_file, uid, gid);
 
 	/* Drop root privileges before entering the server loop */
-	cap_drop_root(uid, gid);
+	if (cap_drop_root(uid, gid)) {
+		smclog(LOG_ERR, "Failed dropping root privileges, exiting.");
+		exit(EX_OSERR);
+	}
 
 	return server_loop();
 }

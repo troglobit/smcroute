@@ -125,20 +125,25 @@ static int drop_root(const char *user, uid_t uid, gid_t gid)
 	}
 
 	/* Try to regain root UID, should not work at this point. */
-	if (setuid(0) == 0)
+	if (setuid(0) == 0) {
+		smclog(LOG_ERR, "Still able to regain root privileges");
 		return -1;
+	}
 
 	return 0;
 }
 
-void cap_drop_root(uid_t uid, gid_t gid)
+int cap_drop_root(uid_t uid, gid_t gid)
 {
-	if (username) {
-		if (drop_root(username, uid, gid) == -1)
-			smclog(LOG_WARNING, "Could not drop root privileges, continuing as root.");
-		else
-			smclog(LOG_INFO, "Root privileges dropped: Current UID %u, GID %u.", getuid(), getgid());
-	}
+	if (!username)
+		return 0;
+
+	if (drop_root(username, uid, gid) == -1)
+		return -1;
+
+	smclog(LOG_INFO, "Root privileges dropped: Current UID %u, GID %u.", getuid(), getgid());
+
+	return 0;
 }
 
 void cap_set_user(char *arg, uid_t *uid, gid_t *gid)

@@ -171,8 +171,10 @@ therefore no longer risk exhausting the kernel's VIF table (usually
 32 slots) just by starting the daemon.
 .It Fl p Ar USER Op :GROUP
 Drop root privileges to USER:GROUP after start and retain CAP_NET_ADMIN
-capabilities only.  The :GROUP is optional.  This option is only
-available when
+capabilities only.  The :GROUP is optional.
+.Nm
+exits if it cannot drop the privileges.  This option is only available
+when
 .Nm
 is built with libcap support.
 .It Fl P Ar FILE

@@ -89,6 +89,8 @@ All notable changes to the project are documented in this file.
 - `smcrouted` waited for an IPC client to send its command, and to read
   the reply, for as long as it stayed connected.  A client now gets one
   second
+- With `-p USER`, `smcrouted` carried on as root when it failed to
+  drop its privileges.  It now exits with an error
 - The IPC socket got its permissions from the umask `smcrouted` was
   started with.  It is now created with mode 0660, owned by root or by
   the user and group from `-p USER:GROUP`
