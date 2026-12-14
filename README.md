@@ -224,6 +224,12 @@ receives a `SIGHUP` or installs a multicast route to the kernel.  This
 is useful if you, for instance, also run a NAT firewall and need to
 flush connection tracking after installing a multicast route.
 
+The script is meant for debugging and small setups.  `smcrouted` starts
+it once per event, with no limit on how often.  With IGMP/MLD proxying,
+every membership that comes or goes on a downstream interface is an
+event, so any host there can start scripts at will.  Avoid `-e CMD` on
+networks with hosts you do not trust.
+
 
 ### Many Interfaces
 

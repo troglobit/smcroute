@@ -272,6 +272,15 @@ Beware that these environment variables are unconditionally overwritten by
 .Nm
 and can thus not be used to pass information to the script from outside of
 .Nm .
+.Pp
+The script is meant for debugging and small setups.
+.Nm
+starts it once per event, with no limit on how often, and does not wait
+for it to finish.  A burst of new (*,G) flows, or of membership reports
+from the hosts on a downstream interface, starts as many scripts.  Avoid
+it on networks with hosts you do not trust, in particular with IGMP/MLD
+proxying.  The script runs as root, or as the user from
+.Fl p Ar USER .
 .Sh OPERATION
 .Ss Introduction
 When
