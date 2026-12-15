@@ -319,7 +319,10 @@ static int ipc_command(uint16_t cmd, char *argv[], size_t count)
 	rewind(fp);
 
 	if (total > 1) {
-		if (cmd == 'S' || cmd == 's' || cmd == 'J') {
+		if (cmd == 'J') {
+			while (fgets(buf, sizeof(buf), fp))
+				fputs(buf, stdout);
+		} else if (cmd == 'S' || cmd == 's') {
 			while (fgets(buf, sizeof(buf), fp))
 				print(buf, 0);
 		} else {
