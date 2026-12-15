@@ -1,7 +1,7 @@
 EXTRA_DIST         = adv.sh basic.sh batch.sh bridge.sh busy.sh contin.sh deps.sh drop.sh dyn.sh expire.sh filter.sh freebsd.sh gre.sh ipv6.sh
 EXTRA_DIST        += include.sh ipc.sh isolated.sh join.sh joinlen.sh json.sh lib.sh
 EXTRA_DIST        += leave.sh limit.sh lost.sh multi.sh mem.sh mrcache.sh mrdisc.sh overlap.sh pending.sh
-EXTRA_DIST        += poison.sh proxy.sh proxy4.sh proxyq.sh querier.sh reload.sh reload6.sh timers.sh topo.sh upstream.sh vlan.sh vrfy.sh wrongvif.sh
+EXTRA_DIST        += poison.sh proxy.sh proxy4.sh proxyq.sh querier.sh reload.sh reload6.sh script.sh timers.sh topo.sh upstream.sh vlan.sh vrfy.sh wrongvif.sh
 CLEANFILES         = *~ *.trs *.log
 check_SCRIPTS      = check-deps
 check_PROGRAMS     = mrthold
@@ -27,6 +27,7 @@ TESTS             += multi.sh
 TESTS             += overlap.sh
 TESTS             += pending.sh
 TESTS             += reload.sh
+TESTS             += script.sh
 TESTS             += vlan.sh
 TESTS             += vrfy.sh
 TESTS             += wrongvif.sh

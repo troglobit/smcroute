@@ -99,6 +99,9 @@ All notable changes to the project are documented in this file.
 - The IPC socket got its permissions from the umask `smcrouted` was
   started with.  It is now created with mode 0660, owned by root or by
   the user and group from `-p USER:GROUP`
+- The `-e` script was not called at startup, only on reload, although
+  the man page says it is.  With `-p USER` it runs as `USER`, as on
+  reload
 - Fix #225: stack buffer overflow, and possible daemon crash, when
   adding a `(*,G)` multicast route with the maximum number (32) of
   outbound interfaces.  Also hardens the same code path against a

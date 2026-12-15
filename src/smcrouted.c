@@ -149,9 +149,11 @@ static void server_exit(void *arg)
 	exit(0);
 }
 
-static int server_loop(void)
+static int server_loop(int conf_ok)
 {
 	script_init(script);
+	if (conf_ok)
+		script_exec(NULL);
 
 	while (running) {
 		if (reloading) {
@@ -224,7 +226,7 @@ static int start_server(void)
 	ifevent_init();
 	mrdisc_init(interval);
 
-	conf_read(conf_file, do_vifs);
+	rc = conf_read(conf_file, do_vifs);
 
 	/* Everything setup, notify any clients waiting for us */
 	notify_ready(pid_file, uid, gid);
@@ -235,7 +237,7 @@ static int start_server(void)
 		exit(EX_OSERR);
 	}
 
-	return server_loop();
+	return server_loop(rc == 0);
 }
 
 static void cleanup(void)
