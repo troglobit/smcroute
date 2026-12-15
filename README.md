@@ -298,13 +298,13 @@ IGMP and MLD are not divided this way, they reach every daemon, so only
 enable IGMP/MLD proxying on interfaces no other multicast router acts
 on.
 
-The `-i NAME` option alters the default syslog name, config file, PID
-file, and client socket file name used.  In the first instance above,
-`smcrouted` will use:
+The `-i NAME` option alters the default syslog name, config file, and
+the runtime directory with the PID file and client socket.  In the
+first instance above, `smcrouted` will use:
 
 - `/etc/mrt1.conf`
-- `/var/run/mrt1.pid`
-- `/var/run/mrt1.sock`
+- `/var/run/mrt1/pid`
+- `/var/run/mrt1/sock`
 
 and syslog messages will use the `mrt1` identity as well.  Remember to
 use the same `-i NAME` also to `smcroutectl`.

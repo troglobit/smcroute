@@ -126,19 +126,24 @@ to increase verbosity.  Returns non-zero on error.
 .It Fl h
 Show summary of command line options and exit.
 .It Fl i Ar NAME
-Set daemon identity.  Used to create unique PID, IPC socket, and
-configuration file names, as well as set the syslog identity.  E.g.,
-.Fl I Ar foo
+Set daemon identity.  Used for the configuration file name, the
+runtime directory with the PID file and IPC socket, and the syslog
+identity.  E.g.,
+.Fl i Ar foo
 would make
 .Nm
 look for
 .Cm /etc/foo.conf ,
 write its PID to
-.Cm /var/run/foo.pid
+.Cm /var/run/foo/pid
 and create an IPC socket for
 .Nm smcroutectl
 in
-.Cm /var/run/foo.sock .
+.Cm /var/run/foo/sock .
+.Nm
+creates the directory, owned by the user and group from
+.Fl p Ar USER:GROUP ,
+so the files can be removed at exit also after dropping root.
 .Pp
 For
 .Nm smcroutectl
@@ -179,10 +184,15 @@ when
 is built with libcap support.
 .It Fl P Ar FILE
 Set PID file name, and optionally full path, in case you need to
-override the default identity, or the identity set with
+override the default
+.Pa pid
+file in the runtime directory.  A name without a path,
+.Ar NAME ,
+is created as
+.Pa NAME.pid
+in the runtime directory, see
 .Fl i Ar NAME .
-Regardless, setting this option overrides all others, but it is
-recommended to use the ident option instead.
+It is recommended to use the ident option instead.
 .It Fl s
 Let daemon log to syslog, default unless running in foreground.
 .It Fl t Ar ID
@@ -487,9 +497,9 @@ to enable.
 For convenience in sending signals,
 .Nm
 writes its process ID to
-.Pa /var/run/smcroute.pid
+.Pa /var/run/smcroute/pid
 upon startup, unless the
-.Fl p Ar FILE
+.Fl P Ar FILE
 or
 .Fl i Ar NAME
 options are used to change the identity or file name used.  The
@@ -530,7 +540,14 @@ configuration directory, or file(s) to include, defined by
 See
 .Xr smcroute.conf 5
 for details.
-.It Pa /var/run/smcroute.pid
+.It Pa /var/run/smcroute/
+Runtime directory, created by
+.Nm
+and owned by the user from
+.Fl p Ar USER .
+Named after the identity, see
+.Fl i Ar NAME .
+.It Pa /var/run/smcroute/pid
 Default PID file (re)created by
 .Nm
 when it has started up and is ready to receive commands.  See also the
@@ -538,7 +555,7 @@ when it has started up and is ready to receive commands.  See also the
 or
 .Fl P Ar FILE
 options which can change the default name.
-.It Pa /var/run/smcroute.sock
+.It Pa /var/run/smcroute/sock
 IPC socket created by
 .Nm
 for use by
@@ -547,7 +564,7 @@ Same caveats apply to this file as the previous two, command line
 options
 .Fl i Ar NAME
 and
-.Fl S Ar FILE
+.Fl u Ar FILE
 to the daemon can be used to change the socket file name.
 .It Pa /proc/net/ip_mr_cache
 Linux specific, holds active IPv4 multicast routes.

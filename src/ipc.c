@@ -181,7 +181,7 @@ int ipc_init(char *path, uid_t uid, gid_t gid)
 	mode_t mask;
 	int sd, rc;
 
-	if (strlen(RUNSTATEDIR) + strlen(ident) + 11 >= sizeof(sun.sun_path)) {
+	if (strlen(path) >= sizeof(sun.sun_path)) {
 		smclog(LOG_ERR, "Too long socket path, max %zd chars", sizeof(sun.sun_path));
 		return -1;
 	}

@@ -6,6 +6,24 @@ All notable changes to the project are documented in this file.
 [UNRELEASED][]
 -----------------------
 
+> [!IMPORTANT]
+> The IPC socket is now created with mode 0660, owned by root or by the
+> user and group from `-p USER:GROUP`.  To let, e.g., all `wheel` users
+> run `smcroutectl`, build with `configure --with-group=wheel`.
+>
+> With `-p USER`, `smcrouted` now exits if it cannot drop privileges, it
+> used to carry on as root.  It also exits, with code 69, when another
+> daemon holds the multicast routing sockets.
+>
+> The PID file and IPC socket have moved to a runtime directory named
+> after the identity: `/run/smcroute/pid` and `/run/smcroute/sock`, or
+> `/run/NAME/` with `-i NAME`.  Update anything that refers to the old
+> `/run/smcroute.pid` or `/run/smcroute.sock`.
+>
+> Multicast router discovery, the new IGMP/MLD proxy and the tests are
+> built by default.  Opt out with `--disable-mrdisc`, `--disable-proxy`
+> and `--disable-test`.
+
 ### Changes
 
 - A line in `smcroute.conf` ending in `\` continues on the next line
@@ -47,6 +65,10 @@ All notable changes to the project are documented in this file.
   ttl-threshold, mrdisc, role, proxy-querier and query-interval
 - `-p USER` keeps `CAP_NET_RAW` next to `CAP_NET_ADMIN`, for the IGMP
   and MLD sockets of the proxy
+- The PID file and IPC socket are in the runtime directory `/run/NAME/`,
+  named after the identity and owned by the user from `-p USER`, so
+  they are removed at exit also after dropping root.  `smcroute.service`
+  lets systemd create and remove the directory
 - `smcrouted` exits with code 69 when it gets no multicast routing
   socket because another daemon holds them.  It used to carry on
   without one.  With only the IPv4 or the IPv6 socket in use it logs

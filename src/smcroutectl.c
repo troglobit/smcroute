@@ -65,7 +65,7 @@ struct arg {
 	{ NULL,      1, 'I', "NAME", NULL, NULL, 0 }, /* Alias, compat with older versions */
 	{ NULL,      0, 'p', NULL,   "Use plain table headings, no ctrl chars", NULL, 0 },
 	{ NULL,      0, 't', NULL,   "Skip table heading in show command", NULL, 0 },
-	{ NULL,      1, 'u', "FILE", "UNIX domain socket for daemon, default: " RUNSTATEDIR "/" PACKAGE ".sock", "/tmp/foo.sock", 0 },
+	{ NULL,      1, 'u', "FILE", "UNIX domain socket for daemon, default: " RUNSTATEDIR "/" PACKAGE "/sock", "/tmp/foo.sock", 0 },
 	{ "help",    0, 'h', NULL,   "Show help text", NULL, 0 },
 	{ "version", 0, 'v', NULL,   "Show program version and support information", NULL, 0 },
 	{ "flush" ,  0, 'F', NULL,   "Flush all dynamically installed (*,G) multicast routes", NULL, 0 },
@@ -226,7 +226,7 @@ static int ipc_connect(char *path)
 #endif
 	sa.sun_family = AF_UNIX;
 	if (!path)
-		snprintf(sa.sun_path, sizeof(sa.sun_path), "%s/%s.sock", RUNSTATEDIR, ident);
+		snprintf(sa.sun_path, sizeof(sa.sun_path), "%s/%s/sock", RUNSTATEDIR, ident);
 	else
 		snprintf(sa.sun_path, sizeof(sa.sun_path), "%s", path);
 
