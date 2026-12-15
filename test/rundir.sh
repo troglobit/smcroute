@@ -10,8 +10,17 @@
 sock=$(../src/smcrouted -i rundir -h | awk '/rundir\/sock/ { print $NF }')
 dir=$(dirname "$sock")
 run=$(dirname "$dir")
-[ -d "$run" ] || SKIP "$run does not exist"
-mount -t tmpfs tmpfs "$run" || SKIP "cannot mount tmpfs on $run"
+if [ -d "$run" ]; then
+    mount -t tmpfs tmpfs "$run" || SKIP "cannot mount tmpfs on $run"
+else
+    # E.g., /usr/local/var/run, overlay the closest existing parent
+    top=$(dirname "$run")
+    while [ ! -d "$top" ]; do top=$(dirname "$top"); done
+    mkdir -p "/tmp/$NM/upper" "/tmp/$NM/work"
+    mount -t overlay overlay -o "lowerdir=$top,upperdir=/tmp/$NM/upper,workdir=/tmp/$NM/work" "$top" \
+	|| SKIP "cannot mount overlay on $top"
+    mkdir -p "$run"
+fi
 
 ip link set lo up
 touch "/tmp/$NM/conf"
