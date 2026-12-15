@@ -170,8 +170,8 @@ command.  Hosts with many unrelated multicast capable interfaces
 therefore no longer risk exhausting the kernel's VIF table (usually
 32 slots) just by starting the daemon.
 .It Fl p Ar USER Op :GROUP
-Drop root privileges to USER:GROUP after start and retain CAP_NET_ADMIN
-capabilities only.  The :GROUP is optional.
+Drop root privileges to USER:GROUP after start, keeping only the
+capabilities CAP_NET_ADMIN and CAP_NET_RAW.  The :GROUP is optional.
 .Nm
 exits if it cannot drop the privileges.  This option is only available
 when

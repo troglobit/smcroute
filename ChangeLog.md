@@ -45,6 +45,8 @@ All notable changes to the project are documented in this file.
   the routes in the kernel
 - `smcroutectl -j show interfaces` lists the `phyint` settings:
   ttl-threshold, mrdisc, role, proxy-querier and query-interval
+- `-p USER` keeps `CAP_NET_RAW` next to `CAP_NET_ADMIN`, for the IGMP
+  and MLD sockets of the proxy
 - `smcrouted` exits with code 69 when it gets no multicast routing
   socket because another daemon holds them.  It used to carry on
   without one.  With only the IPv4 or the IPv6 socket in use it logs

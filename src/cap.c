@@ -33,6 +33,7 @@
 #include <grp.h>
 
 #include "log.h"
+#include "util.h"
 
 static char *username = NULL;
 
@@ -71,16 +72,16 @@ static int whoami(const char *user, const char *group, uid_t *uid, gid_t *gid)
 	return 0;
 }
 
-static int setcaps(cap_value_t cv)
+static int setcaps(void)
 {
+	cap_value_t cap_list[] = { CAP_NET_ADMIN, CAP_NET_RAW };
 	int result;
 	cap_t caps = cap_get_proc();
-	cap_value_t cap_list = cv;
 
 	cap_clear(caps);
 
-	cap_set_flag(caps, CAP_PERMITTED, 1, &cap_list, CAP_SET);
-	cap_set_flag(caps, CAP_EFFECTIVE, 1, &cap_list, CAP_SET);
+	cap_set_flag(caps, CAP_PERMITTED, NELEMS(cap_list), cap_list, CAP_SET);
+	cap_set_flag(caps, CAP_EFFECTIVE, NELEMS(cap_list), cap_list, CAP_SET);
 	result = cap_set_proc(caps);
 
 	cap_free(caps);
@@ -89,9 +90,8 @@ static int setcaps(cap_value_t cv)
 }
 
 /*
- * Drop root privileges except capability CAP_NET_ADMIN. This capability
- * enables the thread (among other networking related things) to add and
- * remove multicast routes
+ * Drop root privileges except CAP_NET_ADMIN, to add and remove multicast
+ * routes, and CAP_NET_RAW, to set the IPv6 Router Alert option on reload
  */
 static int drop_root(const char *user, uid_t uid, gid_t gid)
 {
@@ -118,9 +118,8 @@ static int drop_root(const char *user, uid_t uid, gid_t gid)
 		return -1;
 	}
 
-	/* Clear all capabilities except CAP_NET_ADMIN */
-	if (setcaps(CAP_NET_ADMIN)) {
-		smclog(LOG_ERR, "Failed setting `CAP_NET_ADMIN`: %s", strerror(errno));
+	if (setcaps()) {
+		smclog(LOG_ERR, "Failed keeping CAP_NET_ADMIN and CAP_NET_RAW: %s", strerror(errno));
 		return -1;
 	}
 

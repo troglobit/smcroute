@@ -443,7 +443,8 @@ drop `--prefix`, installing to `/usr/local`, or use `--prefix=/opt`.
 
 As of SMCRoute v2.2 support for privilege separation using the `libcap`
 library was added.  It is used to drop full root privileges at startup,
-retaining only `CAP_NET_ADMIN` for managing the multicast routes.
+retaining only `CAP_NET_ADMIN` for managing the multicast routes, and
+`CAP_NET_RAW` for the IGMP and MLD sockets.
 
 The build system searches for the `libcap` library and header file(s).
 Both `libcap-dev` and `pkg-config` are required.
