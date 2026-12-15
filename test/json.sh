@@ -52,8 +52,9 @@ print "Validating JSON output for each show subcommand ..."
 check_json "show interfaces" \
 	"$($CTL -j show interfaces)" \
 	'any(.interfaces[]; .name == "a1" and .vif == 0 and ."ttl-threshold" == 1 and .mrdisc == false
-	     and has("query-interval") and ."query-interval" == null)
-	 and any(.interfaces[]; .name == "a2" and ."ttl-threshold" == 3 and ."query-interval" == 30)'
+	     and .igmp."query-interval" == null)
+	 and any(.interfaces[]; .name == "a2" and ."ttl-threshold" == 3
+	     and .igmp."query-interval" == 30 and .mld."query-interval" == 30)'
 
 check_json "show groups" \
 	"$($CTL -j show groups)" \

@@ -39,7 +39,9 @@ All notable changes to the project are documented in this file.
   interfaces, elected queriers and learned memberships
 - Querier timers can be set in `smcroute.conf`: `global-query-interval`,
   `global-response-interval`, `global-last-member-interval`,
-  `robustness` and `router-timeout`, with `query-interval` per `phyint`
+  `robustness` and `router-timeout`.  The first four also per `phyint`,
+  as `query-interval`, `response-interval`, `last-member-interval` and
+  `robustness`, and per protocol with an `igmp-` or `mld-` prefix
 - Proxy queries, RFC 4541: a `downstream` interface without an address
   queries from 0.0.0.0 or ::, and `phyint IFNAME proxy-querier` forces
   it.  Such queries never win an election and stop when a real querier
@@ -62,7 +64,8 @@ All notable changes to the project are documented in this file.
 - `smcroutectl -j show routes` lists packets, bytes and wrong-if for
   the routes in the kernel
 - `smcroutectl -j show interfaces` lists the `phyint` settings:
-  ttl-threshold, mrdisc, role, proxy-querier and query-interval
+  ttl-threshold, mrdisc, role, proxy-querier and the querier settings
+  for IGMP and MLD
 - `-p USER` keeps `CAP_NET_RAW` next to `CAP_NET_ADMIN`, for the IGMP
   and MLD sockets of the proxy
 - The PID file and IPC socket are in the runtime directory `/run/NAME/`,

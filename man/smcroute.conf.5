@@ -74,10 +74,8 @@ below.
 Seconds between the general queries sent as querier on a
 .Cm downstream
 interface, 1 to 1024, default 125.  Values below 10 are not
-recommended.  Can be overridden per interface with the
-.Cm phyint
-option
-.Cm query-interval .
+recommended.  This and the following three settings can be overridden per interface, see
+.Cm phyint .
 .It Cm global-response-interval Ar SEC
 Maximum response time hosts get for a general query, 1 to 1024,
 default 10.  A longer time spreads the reports out.  It is capped at
@@ -123,7 +121,7 @@ startup burst.  Applies to a
 .Cm downstream
 that is the bridge itself or a VLAN interface on top of it.  Linux
 only.
-.It Cm phyint Ar IFNAME Oo Cm enable | Cm disable Oc Oo Cm mrdisc Oc Oo Cm upstream | Cm downstream Oc Oo Cm proxy-querier Oc Oo Cm ttl-threshold Ar TTL Oc Oo Cm query-interval Ar SEC Oc
+.It Cm phyint Ar IFNAME Oo Cm enable | Cm disable Oc Oo Cm mrdisc Oc Oo Cm upstream | Cm downstream Oc Oo Cm proxy-querier Oc Oo Cm ttl-threshold Ar TTL Oc Op Ar QUERIER ...
 .Nm smcrouted
 maps interfaces to virtual interfaces (VIFs), which the multicast
 routing stack actually employs.  VIFs are allocated on demand, the
@@ -197,10 +195,21 @@ otherwise it is considered link-local.  See
 for more information on multicast scoping.  IPv4 only on Linux, where
 the IPv6 multicast routing API has no threshold per outbound interface.
 .Pp
-.Cm query-interval
-overrides
-.Cm global-query-interval
-on this interface, 1 to 1024 seconds.
+The querier settings can be changed per interface.  Each of
+.Cm query-interval ,
+.Cm response-interval ,
+.Cm last-member-interval
+and
+.Cm robustness
+overrides the global setting of the same name, with the same range.
+Prefix one with
+.Cm igmp-
+or
+.Cm mld-
+to set it for that protocol only:
+.Bd -literal -offset indent
+phyint lan0 enable downstream igmp-query-interval 30 mld-robustness 3
+.Ed
 .Pp
 .Sy Note:
 all
@@ -361,7 +370,10 @@ etc.  Wildcards are available for inbound interfaces.
 #   topology-query <on|off>
 #   router-alert <on|off>
 #   proxy-limit <0-1000000>
-#   phyint IFNAME <enable|disable> [mrdisc] [upstream|downstream] [proxy-querier] [ttl-threshold <1-255>] [query-interval <1-1024>]
+#   phyint IFNAME <enable|disable> [mrdisc] [upstream|downstream] [proxy-querier] [ttl-threshold <1-255>] [QUERIER ...]
+#   QUERIER: [query-interval <1-1024>] [response-interval <1-1024>]
+#            [last-member-interval <1-1024>] [robustness <2-10>]
+#            Each also takes an igmp- or mld- prefix.
 #   mfilter [from IFNAME] <allow|deny> group GROUP[/LEN]
 #   mgroup from IIF [source ADDR[/LEN]] group GROUP[/LEN]
 #   mroute from IIF [source ADDR[/LEN]] group GROUP[/LEN] to OIF [OIF ...]

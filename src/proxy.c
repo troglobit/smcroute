@@ -39,20 +39,20 @@
 #include "util.h"
 
 /* smcroute.conf querier settings, timers in seconds, RFC 3376 §8 */
-enum { QUERY_INTERVAL, RESPONSE_INTERVAL, LAST_MEMBER_INTERVAL, ROBUSTNESS, ROUTER_TIMEOUT, TOPOLOGY_QUERY, ROUTER_ALERT, PROXY_LIMIT };
+enum { ROUTER_TIMEOUT = QC_NUM, TOPOLOGY_QUERY, ROUTER_ALERT, PROXY_LIMIT };
 
 static struct {
 	const char *keyword;
 	int val, def, min, max;
 } settings[] = {
-	[QUERY_INTERVAL]       = { "global-query-interval",       125, 125, 1, 1024 },
-	[RESPONSE_INTERVAL]    = { "global-response-interval",     10,  10, 1, 1024 },
-	[LAST_MEMBER_INTERVAL] = { "global-last-member-interval",   1,   1, 1, 1024 },
-	[ROBUSTNESS]           = { "robustness",                    2,   2, 2,   10 },
-	[ROUTER_TIMEOUT]       = { "router-timeout",                0,   0, 1, 1024 }, /* 0: derived */
-	[TOPOLOGY_QUERY]       = { "topology-query",                1,   1, 0,    1 },
-	[ROUTER_ALERT]         = { "router-alert",                  1,   1, 0,    1 },
-	[PROXY_LIMIT]          = { "proxy-limit",                4096, 4096, 0, 1000000 }, /* 0: none */
+	[QC_QUERY_INTERVAL]       = { "global-query-interval",       125, 125, 1, 1024 },
+	[QC_RESPONSE_INTERVAL]    = { "global-response-interval",     10,  10, 1, 1024 },
+	[QC_LAST_MEMBER_INTERVAL] = { "global-last-member-interval",   1,   1, 1, 1024 },
+	[QC_ROBUSTNESS]           = { "robustness",                    2,   2, 2,   10 },
+	[ROUTER_TIMEOUT]          = { "router-timeout",                0,   0, 1, 1024 }, /* 0: derived */
+	[TOPOLOGY_QUERY]          = { "topology-query",                1,   1, 0,    1 },
+	[ROUTER_ALERT]            = { "router-alert",                  1,   1, 0,    1 },
+	[PROXY_LIMIT]             = { "proxy-limit",                4096, 4096, 0, 1000000 }, /* 0: none */
 };
 
 /* Joined on downstream interfaces to receive what hosts send to routers */
@@ -200,6 +200,26 @@ static int allowed(struct iface *iface, inet_addr_t *group)
 	return !best || !best->deny;
 }
 
+/* The value of @arg for setting @i, -1 when missing or out of range */
+static int setting_val(int i, const char *arg)
+{
+	int val;
+
+	if (!arg)
+		return -1;
+
+	if (settings[i].max == 1 && !strcmp(arg, "on"))
+		val = 1;
+	else if (settings[i].max == 1 && !strcmp(arg, "off"))
+		val = 0;
+	else
+		val = atoi(arg);
+	if (val < settings[i].min || val > settings[i].max)
+		return -1;
+
+	return val;
+}
+
 /* Returns 0 if @keyword is not a setting, 1 when set, -1 when @arg is out of range */
 int proxy_conf(const char *keyword, const char *arg)
 {
@@ -210,15 +230,8 @@ int proxy_conf(const char *keyword, const char *arg)
 		if (strcmp(settings[i].keyword, keyword))
 			continue;
 
-		if (!arg)
-			val = -1;
-		else if (settings[i].max == 1 && !strcmp(arg, "on"))
-			val = 1;
-		else if (settings[i].max == 1 && !strcmp(arg, "off"))
-			val = 0;
-		else
-			val = atoi(arg);
-		if (val < settings[i].min || val > settings[i].max)
+		val = setting_val(i, arg);
+		if (val < 0)
 			return -1;
 
 		settings[i].val = val;
@@ -230,45 +243,96 @@ int proxy_conf(const char *keyword, const char *arg)
 	return 0;
 }
 
-static int query_interval(struct proxy_iface *pif)
+/*
+ * Querier setting of a phyint, both families unless @keyword starts
+ * with igmp- or mld-.  Without @opt, only tells if @keyword is one.
+ * Returns as proxy_conf().
+ */
+int proxy_conf_phyint(struct phyint *opt, const char *keyword, const char *arg)
 {
-	if (pif->iface->query_interval)
-		return pif->iface->query_interval;
+	int family = 0, val, i;
 
-	return settings[QUERY_INTERVAL].val;
+	if (!strncmp(keyword, "igmp-", 5)) {
+		family   = AF_INET;
+		keyword += 5;
+	} else if (!strncmp(keyword, "mld-", 4)) {
+		family   = AF_INET6;
+		keyword += 4;
+	}
+
+	for (i = 0; i < QC_NUM; i++) {
+		if (strcmp(qconf_name[i], keyword))
+			continue;
+		if (!opt)
+			return 1;
+
+		val = setting_val(i, arg);
+		if (val < 0)
+			return -1;
+
+		if (family != AF_INET6)
+			opt->qconf[0].val[i] = val;
+		if (family != AF_INET)
+			opt->qconf[1].val[i] = val;
+		return 1;
+	}
+
+	return 0;
+}
+
+static struct qconf *qconf_of(struct proxy_iface *pif, int family)
+{
+	return &pif->iface->qconf[family == AF_INET6];
+}
+
+static int qval(struct proxy_iface *pif, int family, int id)
+{
+	int val = qconf_of(pif, family)->val[id];
+
+	return val ? val : settings[id].val;
+}
+
+static int query_interval(struct proxy_iface *pif, int family)
+{
+	return qval(pif, family, QC_QUERY_INTERVAL);
+}
+
+static int robustness(struct proxy_iface *pif, int family)
+{
+	return qval(pif, family, QC_ROBUSTNESS);
 }
 
 /* Must not exceed the query interval, RFC 3376 §8.3 */
-static int response_interval(struct proxy_iface *pif)
+static int response_interval(struct proxy_iface *pif, int family)
 {
-	return MIN(settings[RESPONSE_INTERVAL].val, query_interval(pif));
+	return MIN(qval(pif, family, QC_RESPONSE_INTERVAL), query_interval(pif, family));
 }
 
 /* Group membership interval, RFC 3376 §8.4 */
-static int group_interval(struct proxy_iface *pif)
+static int group_interval(struct proxy_iface *pif, int family)
 {
-	return settings[ROBUSTNESS].val * query_interval(pif) + response_interval(pif);
+	return robustness(pif, family) * query_interval(pif, family) + response_interval(pif, family);
 }
 
 /* Other querier present interval, RFC 3376 §8.5 */
-static int other_querier_interval(struct proxy_iface *pif)
+static int other_querier_interval(struct proxy_iface *pif, int family)
 {
 	if (settings[ROUTER_TIMEOUT].val)
 		return settings[ROUTER_TIMEOUT].val;
 
-	return settings[ROBUSTNESS].val * query_interval(pif) + response_interval(pif) / 2;
+	return robustness(pif, family) * query_interval(pif, family) + response_interval(pif, family) / 2;
 }
 
 /* Startup query interval, RFC 3376 §8.6 */
-static int startup_interval(struct proxy_iface *pif)
+static int startup_interval(struct proxy_iface *pif, int family)
 {
-	return MAX(query_interval(pif) / 4, 1);
+	return MAX(query_interval(pif, family) / 4, 1);
 }
 
 /* Last member query time, RFC 3376 §8.8 and §8.9 */
-static int last_member_time(void)
+static int last_member_time(struct proxy_iface *pif, int family)
 {
-	return settings[ROBUSTNESS].val * settings[LAST_MEMBER_INTERVAL].val;
+	return robustness(pif, family) * qval(pif, family, QC_LAST_MEMBER_INTERVAL);
 }
 
 static time_t now(void)
@@ -287,6 +351,12 @@ static const char *family_name(int family)
 static struct querier *querier_of(struct proxy_iface *pif, int family)
 {
 	return &pif->querier[family == AF_INET6];
+}
+
+/* Address family of index @i in the per-family arrays */
+static int family_of(size_t i)
+{
+	return i ? AF_INET6 : AF_INET;
 }
 
 /* Lower a timer, never extend it.  Returns 1 when lowered. */
@@ -745,7 +815,7 @@ int proxy_oifs(struct mroute *kern)
 static int send_query(struct proxy_iface *pif, int family, inet_addr_t *group)
 {
 	struct querier *q = querier_of(pif, family);
-	int mrt = group ? settings[LAST_MEMBER_INTERVAL].val : response_interval(pif);
+	int mrt = group ? qval(pif, family, QC_LAST_MEMBER_INTERVAL) : response_interval(pif, family);
 	char g[INET_ADDRSTR_LEN] = "all";
 	inet_addr_t dst = { 0 }, me;
 	uint8_t buf[64];
@@ -758,9 +828,9 @@ static int send_query(struct proxy_iface *pif, int family, inet_addr_t *group)
 		inet_str2addr(family == AF_INET6 ? "ff02::1" : "224.0.0.1", &dst);
 
 	if (family == AF_INET6)
-		len = mld_build_query(buf, q->gen.cur, mrt, group, query_interval(pif), settings[ROBUSTNESS].val);
+		len = mld_build_query(buf, q->gen.cur, mrt, group, query_interval(pif, family), robustness(pif, family));
 	else
-		len = igmp_build_query(buf, q->gen.cur, mrt, group, query_interval(pif), settings[ROBUSTNESS].val);
+		len = igmp_build_query(buf, q->gen.cur, mrt, group, query_interval(pif, family), robustness(pif, family));
 
 	querier_addr(pif, family, &me);
 	if (kern_send(pif->iface, &me, &dst, buf, len)) {
@@ -775,9 +845,11 @@ static int send_query(struct proxy_iface *pif, int family, inet_addr_t *group)
 }
 
 /* Query now and start the startup burst, RFC 3376 §8.6 */
-static void querier_restart(struct querier *q, time_t t)
+static void querier_restart(struct proxy_iface *pif, int family, time_t t)
 {
-	q->startup = settings[ROBUSTNESS].val;
+	struct querier *q = querier_of(pif, family);
+
+	q->startup = robustness(pif, family);
 	q->next    = t;
 }
 
@@ -809,7 +881,7 @@ static void querier_tick(struct proxy_iface *pif, int family, time_t t)
 		smclog(LOG_INFO, "Assuming %s %squerier duties on %s", family_name(family),
 		       is_anyaddr(&me) ? "proxy " : "", pif->iface->ifname);
 		q->me = 1;
-		querier_restart(q, t);
+		querier_restart(pif, family, t);
 	}
 
 	if (q->next > t)
@@ -823,7 +895,7 @@ static void querier_tick(struct proxy_iface *pif, int family, time_t t)
 
 	if (q->startup)
 		q->startup--;
-	q->next = t + (q->startup ? startup_interval(pif) : query_interval(pif));
+	q->next = t + (q->startup ? startup_interval(pif, family) : query_interval(pif, family));
 }
 
 /* A port of @bridge started forwarding, RFC 4541 §2.1.1 */
@@ -849,7 +921,7 @@ void proxy_topology(int bridge, int port)
 			if (!pif->querier[i].me)
 				continue;
 
-			querier_restart(&pif->querier[i], t);
+			querier_restart(pif, family_of(i), t);
 			me = 1;
 		}
 
@@ -928,8 +1000,8 @@ static void leaving_start(struct member *m)
 
 	leaving_stop(m);
 	send_query(m->pif, m->group.ss_family, &m->group);
-	m->leaving = settings[ROBUSTNESS].val;
-	timer_add(settings[LAST_MEMBER_INTERVAL].val, last_member, m);
+	m->leaving = robustness(m->pif, m->group.ss_family);
+	timer_add(qval(m->pif, m->group.ss_family, QC_LAST_MEMBER_INTERVAL), last_member, m);
 }
 
 /* Age memberships once a second, except those timed by last_member() */
@@ -1058,7 +1130,7 @@ void proxy_sync(struct iface *iface)
 
 		/* a shorter query interval takes effect at once */
 		for (i = 0; i < NELEMS(pif->querier); i++)
-			lower(&pif->querier[i].next, t + query_interval(pif));
+			lower(&pif->querier[i].next, t + query_interval(pif, family_of(i)));
 		return;
 	}
 
@@ -1107,7 +1179,7 @@ void proxy_query(struct iface *iface, inet_addr_t *src, inet_addr_t *group, int 
 		return;
 
 	q = querier_of(pif, src->ss_family);
-	gen_seen(&q->gen, gen, t + group_interval(pif));
+	gen_seen(&q->gen, gen, t + group_interval(pif, src->ss_family));
 
 	if (pif->role != PROXY_DOWNSTREAM)
 		return;
@@ -1129,14 +1201,14 @@ void proxy_query(struct iface *iface, inet_addr_t *src, inet_addr_t *group, int 
 	}
 
 	q->other   = *src;
-	q->expires = t + other_querier_interval(pif);
+	q->expires = t + other_querier_interval(pif, src->ss_family);
 
 	if (is_anyaddr(group))
 		return;
 
 	m = member_find(pif, group);
 	if (m && m->exclude)
-		lower(&m->expires, t + settings[ROBUSTNESS].val * mrt);
+		lower(&m->expires, t + robustness(pif, src->ss_family) * mrt);
 }
 
 /* IGMPv1/v2 and MLDv1 report, or a v3 EXCLUDE record: any source wanted */
@@ -1156,7 +1228,7 @@ void proxy_report(struct iface *iface, inet_addr_t *src, inet_addr_t *group, int
 	if (!m)
 		return;
 
-	m->expires = t + group_interval(pif);
+	m->expires = t + group_interval(pif, group->ss_family);
 	leaving_stop(m);
 	gen_seen(&m->gen, gen, m->expires);
 
@@ -1185,7 +1257,7 @@ void proxy_include(struct iface *iface, inet_addr_t *src, inet_addr_t *group, in
 	if (!m)
 		return;
 
-	expires = now() + group_interval(pif);
+	expires = now() + group_interval(pif, group->ss_family);
 	for (i = 0; i < num; i++) {
 		if (source_refresh(m, &srcs[i], expires))
 			changed = 1;
@@ -1236,7 +1308,7 @@ void proxy_leave(struct iface *iface, inet_addr_t *src, inet_addr_t *group, int 
 	time_t t = now();
 
 	m = leaving(iface, src, group, gen);
-	if (m && m->exclude && lower(&m->expires, t + last_member_time()))
+	if (m && m->exclude && lower(&m->expires, t + last_member_time(m->pif, group->ss_family)))
 		leaving_start(m);
 }
 
@@ -1257,7 +1329,7 @@ void proxy_block(struct iface *iface, inet_addr_t *src, inet_addr_t *group, inet
 
 		s = source_find(m, &srcs[i]);
 		if (s)
-			lowered |= lower(&s->expires, t + last_member_time());
+			lowered |= lower(&s->expires, t + last_member_time(m->pif, group->ss_family));
 	}
 
 	if (lowered)
@@ -1453,10 +1525,10 @@ static int show_querier(int sd, struct proxy_iface *pif, int family, time_t t, e
 		snprintf(line, sizeof(line), "%s{\"interface\":\"%s\",\"family\":\"%s\",\"state\":\"%s\","
 			 "\"querier\":\"%s\",\"timeout\":%s,\"interval\":%d,\"router-timeout\":%d,\"version\":%d}",
 			 first ? "" : ",", pif->iface->ifname, family == AF_INET6 ? "ipv6" : "ipv4", state,
-			 addr, tmo, query_interval(pif), other_querier_interval(pif), version);
+			 addr, tmo, query_interval(pif, family), other_querier_interval(pif, family), version);
 	else
 		snprintf(line, sizeof(line), "%-16s %-5s %-6s %-40s %8d %8s %3d\n", pif->iface->ifname,
-			 family_name(family), state, addr, query_interval(pif), tmo, version);
+			 family_name(family), state, addr, query_interval(pif, family), tmo, version);
 
 	if (ipc_send(sd, line, strlen(line)) < 0)
 		return -1;

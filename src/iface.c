@@ -48,6 +48,13 @@
 #include "util.h"
 
 static TAILQ_HEAD(iflist, iface) iface_list = TAILQ_HEAD_INITIALIZER(iface_list);
+
+const char *qconf_name[QC_NUM] = {
+	[QC_QUERY_INTERVAL]       = "query-interval",
+	[QC_RESPONSE_INTERVAL]    = "response-interval",
+	[QC_LAST_MEMBER_INTERVAL] = "last-member-interval",
+	[QC_ROBUSTNESS]           = "robustness",
+};
 extern int do_vifs;
 
 /*
@@ -479,6 +486,30 @@ mifi_t iface_match_mif_by_name(const char *ifname, struct ifmatch *state, struct
 	return NO_VIF;
 }
 
+/* The settings of one protocol on a phyint, null where the global one applies */
+static int qconf_show(int sd, const char *proto, const struct qconf *qc)
+{
+	char buf[64];
+	int i;
+
+	snprintf(buf, sizeof(buf), ",\"%s\":{", proto);
+	if (ipc_send(sd, buf, strlen(buf)) < 0)
+		return -1;
+
+	for (i = 0; i < QC_NUM; i++) {
+		const char *sep = i ? "," : "";
+
+		if (qc->val[i])
+			snprintf(buf, sizeof(buf), "%s\"%s\":%d", sep, qconf_name[i], qc->val[i]);
+		else
+			snprintf(buf, sizeof(buf), "%s\"%s\":null", sep, qconf_name[i]);
+		if (ipc_send(sd, buf, strlen(buf)) < 0)
+			return -1;
+	}
+
+	return ipc_send(sd, "}", 1);
+}
+
 /* Return all currently known interfaces */
 int iface_show(int sd, enum show_mode mode)
 {
@@ -494,15 +525,13 @@ int iface_show(int sd, enum show_mode mode)
 		ipc_send(sd, open, strlen(open));
 		iface = iface_iterator(1);
 		while (iface) {
-			char vif[12] = "null", mif[12] = "null", interval[12] = "null";
+			char vif[12] = "null", mif[12] = "null";
 			const char *role = "null";
 
 			if (iface->vif < 65535)
 				snprintf(vif, sizeof(vif), "%d", iface->vif);
 			if (iface->mif < 65535)
 				snprintf(mif, sizeof(mif), "%d", iface->mif);
-			if (iface->query_interval)
-				snprintf(interval, sizeof(interval), "%d", iface->query_interval);
 			if (iface->proxy == PROXY_UPSTREAM)
 				role = "\"upstream\"";
 			else if (iface->proxy == PROXY_DOWNSTREAM)
@@ -511,11 +540,14 @@ int iface_show(int sd, enum show_mode mode)
 			snprintf(line, sizeof(line),
 				 "%s{\"index\":%d,\"name\":\"%s\",\"vif\":%s,\"mif\":%s,"
 				 "\"ttl-threshold\":%d,\"mrdisc\":%s,\"role\":%s,"
-				 "\"proxy-querier\":%s,\"query-interval\":%s}",
+				 "\"proxy-querier\":%s",
 				 first ? "" : ",", iface->ifindex, iface->ifname, vif, mif,
 				 iface->threshold, iface->mrdisc ? "true" : "false", role,
-				 iface->proxy_querier ? "true" : "false", interval);
-			if (ipc_send(sd, line, strlen(line)) < 0)
+				 iface->proxy_querier ? "true" : "false");
+			if (ipc_send(sd, line, strlen(line)) < 0 ||
+			    qconf_show(sd, "igmp", &iface->qconf[0]) < 0 ||
+			    qconf_show(sd, "mld", &iface->qconf[1]) < 0 ||
+			    ipc_send(sd, "}", 1) < 0)
 				return -1;
 			first = 0;
 			iface = iface_iterator(0);

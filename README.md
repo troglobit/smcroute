@@ -103,8 +103,8 @@ are tracked per source, so SSM works through the proxy; the source
 lists of EXCLUDE mode reports are ignored, as in [RFC5790][].  One
 upstream per `smcrouted` is supported, and static `mroute` rules can be
 mixed in freely.  The querier timers follow the RFC defaults and can be
-changed in `smcroute.conf`: `global-query-interval`, `robustness`, and
-`query-interval` per `phyint`, see the manual.  A
+changed in `smcroute.conf`, globally or per `phyint` and protocol, e.g.,
+`global-query-interval` and `igmp-query-interval`, see the manual.  A
 downstream without an address queries from 0.0.0.0 and ::, like a
 snooping switch, and `proxy-querier` forces that for a bridge that
 should only stand in until a real querier appears.  When a port of a

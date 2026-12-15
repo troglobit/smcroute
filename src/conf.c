@@ -397,7 +397,11 @@ static int conf_phyint(struct conf *conf, int enable, char *iif, const struct ph
  *    topology-query <on|off>
  *    router-alert <on|off>
  *    proxy-limit <0-1000000>
- *    phyint IFNAME <enable|disable> [mrdisc] [upstream|downstream] [proxy-querier] [ttl-threshold <1-255>] [query-interval <1-1024>]
+ *    phyint IFNAME <enable|disable> [mrdisc] [upstream|downstream] [proxy-querier] [ttl-threshold <1-255>] [QUERIER ...]
+ *
+ *    QUERIER: query-interval <1-1024>, response-interval <1-1024>,
+ *             last-member-interval <1-1024>, robustness <2-10>,
+ *             each also with an igmp- or mld- prefix
  *    mfilter  [from IFNAME] <allow|deny> group MCGROUP
  *    mgroup   from IFNAME [source ADDRESS] group MCGROUP
  *    mroute   from IFNAME source ADDRESS   group MCGROUP to IFNAME [IFNAME ...]
@@ -431,7 +435,6 @@ int conf_parse(struct conf *conf, int do_vifs)
 		char *group  = NULL;
 		char *iif = NULL;
 		char *ttl = NULL;
-		char *interval = NULL;
 		int   deny = -1;
 		char *token;
 		int   timer;
@@ -505,8 +508,9 @@ int conf_parse(struct conf *conf, int do_vifs)
 				opt.proxy_querier = 1;
 			} else if (match("ttl-threshold", token)) {
 				ttl = pop_token(&line);
-			} else if (match("query-interval", token)) {
-				interval = pop_token(&line);
+			} else if (proxy_conf_phyint(NULL, token, NULL)) {
+				if (proxy_conf_phyint(&opt, token, pop_token(&line)) < 0)
+					WARN("phyint %s %s: value out of range", iif ? iif : "", token);
 			}
 		}
 
@@ -534,15 +538,6 @@ int conf_parse(struct conf *conf, int do_vifs)
 				WARN("phyint %s ttl %s out of range (1-255)", iif ? iif : "", ttl);
 			else
 				opt.threshold = val;
-		}
-
-		if (interval) {
-			int val = atoi(interval);
-
-			if (val < 1 || val > 1024)
-				WARN("phyint %s query-interval %s out of range (1-1024)", iif ? iif : "", interval);
-			else
-				opt.query_interval = val;
 		}
 
 		switch (op) {

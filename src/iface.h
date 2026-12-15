@@ -27,6 +27,15 @@
 #define PROXY_UPSTREAM   1
 #define PROXY_DOWNSTREAM 2
 
+/* Querier settings of one address family on a phyint */
+enum { QC_QUERY_INTERVAL, QC_RESPONSE_INTERVAL, QC_LAST_MEMBER_INTERVAL, QC_ROBUSTNESS, QC_NUM };
+
+extern const char *qconf_name[QC_NUM];
+
+struct qconf {
+	uint16_t val[QC_NUM];		/* 0: global */
+};
+
 struct iface {
 	TAILQ_ENTRY(iface) link;
 	int      unused;		/* set on reload/SIGHUP only */
@@ -43,7 +52,7 @@ struct iface {
 	uint8_t  proxy;			/* Configured PROXY_ role */
 	uint8_t  proxy_querier;		/* Query from 0.0.0.0 and :: */
 	uint8_t  brstate;		/* Last seen bridge port state */
-	uint16_t query_interval;	/* Querier interval, 0: global */
+	struct qconf qconf[2];		/* IPv4, IPv6 */
 };
 
 /* phyint options from smcroute.conf, copied into struct iface */
@@ -52,7 +61,7 @@ struct phyint {
 	uint8_t  threshold;
 	uint8_t  proxy;
 	uint8_t  proxy_querier;
-	uint16_t query_interval;
+	struct qconf qconf[2];
 };
 
 struct ifmatch {
