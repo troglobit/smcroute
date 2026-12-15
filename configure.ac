@@ -174,6 +174,7 @@ AC_CHECK_MROUTE()
 # If IPv6 is enabled we must probe the system some more
 AS_IF([test "x$enable_ipv6" != "xno"],
         AC_CHECK_MROUTE6())
+AM_CONDITIONAL([USE_IPV6], [test "x$enable_ipv6" != "xno"])
 
 # Only enable support for dropping root privileges if auto/yes && header exists
 AS_IF([test "x$with_libcap" != "xno" -a "x$ac_cv_header_sys_capability_h" = "xyes"], [
