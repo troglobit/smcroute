@@ -247,7 +247,7 @@ static void mroute4_disable(void)
 /* Start or stop mrdisc on @iface as its phyint flag says */
 static int mrdisc_sync(struct iface *iface, int family)
 {
-	if (iface->mrdisc)
+	if (iface->mrdisc & (family == AF_INET6 ? MRDISC_MLD : MRDISC_IGMP))
 		return mrdisc_register(iface, family);
 
 	return mrdisc_deregister(iface, family);

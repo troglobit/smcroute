@@ -410,7 +410,7 @@ static int conf_phyint(struct conf *conf, int enable, char *iif, const struct ph
  *    proxy-limit <0-1000000>
  *    phyint IFNAME <enable|disable> [mrdisc] [upstream|downstream] [proxy-querier] [ttl-threshold <1-255>] [QUERIER ...]
  *
- *    QUERIER: igmp <on|off>, mld <on|off>, igmpv<1-3>, mldv<1-2>, and
+ *    QUERIER: igmp-mrdisc, mld-mrdisc, igmp <on|off>, mld <on|off>, igmpv<1-3>, mldv<1-2>, and
  *             query-interval <1-1024>, response-interval <1-1024>,
  *             last-member-interval <1-1024>, robustness <2-10>,
  *             each also with an igmp- or mld- prefix
@@ -512,7 +512,11 @@ int conf_parse(struct conf *conf, int do_vifs)
 			} else if (match("disable", token)) {
 				enable = 0;
 			} else if (match("mrdisc", token)) {
-				opt.mrdisc = 1;
+				opt.mrdisc = MRDISC_IGMP | MRDISC_MLD;
+			} else if (!strcmp(token, "igmp-mrdisc")) {
+				opt.mrdisc |= MRDISC_IGMP;
+			} else if (!strcmp(token, "mld-mrdisc")) {
+				opt.mrdisc |= MRDISC_MLD;
 			} else if (match("upstream", token)) {
 				opt.proxy = PROXY_UPSTREAM;
 			} else if (match("downstream", token)) {

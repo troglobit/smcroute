@@ -45,6 +45,8 @@ All notable changes to the project are documented in this file.
 - `phyint IFNAME igmpv1|igmpv2|mldv1` sets the highest version to query
   with on a downstream, for hosts that do not answer IGMPv3 or MLDv2
   queries
+- `phyint IFNAME igmp-mrdisc` and `mld-mrdisc` enable multicast router
+  discovery for one protocol only
 - `phyint IFNAME igmp off` and `mld off` keep one protocol out of the
   proxy on an interface
 - Proxy queries, RFC 4541: a `downstream` interface without an address

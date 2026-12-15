@@ -27,6 +27,9 @@
 #define PROXY_UPSTREAM   1
 #define PROXY_DOWNSTREAM 2
 
+#define MRDISC_IGMP      1
+#define MRDISC_MLD       2
+
 /* Querier settings of one address family on a phyint */
 enum { QC_QUERY_INTERVAL, QC_RESPONSE_INTERVAL, QC_LAST_MEMBER_INTERVAL, QC_ROBUSTNESS, QC_NUM };
 
@@ -49,7 +52,7 @@ struct iface {
 	short    flags;
 	vifi_t   vif;
 	mifi_t   mif;
-	uint8_t  mrdisc;		/* Enable multicast router discovery */
+	uint8_t  mrdisc;		/* Multicast router discovery, MRDISC_ flags */
 	uint8_t  threshold;		/* TTL threshold: 1-255, default: 1 */
 	uint8_t  proxy;			/* Configured PROXY_ role */
 	uint8_t  proxy_querier;		/* Query from 0.0.0.0 and :: */

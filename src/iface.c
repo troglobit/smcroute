@@ -487,7 +487,7 @@ mifi_t iface_match_mif_by_name(const char *ifname, struct ifmatch *state, struct
 }
 
 /* The settings of one protocol on a phyint, null where the global one applies */
-static int qconf_show(int sd, const char *proto, const struct qconf *qc)
+static int qconf_show(int sd, const char *proto, const struct qconf *qc, int mrdisc)
 {
 	char buf[64], ver[12] = "null";
 	int mld = proto[0] == 'm';
@@ -495,8 +495,8 @@ static int qconf_show(int sd, const char *proto, const struct qconf *qc)
 
 	if (qc->gen)
 		snprintf(ver, sizeof(ver), "%d", qc->gen - mld);
-	snprintf(buf, sizeof(buf), ",\"%s\":{\"enabled\":%s,\"version\":%s", proto,
-		 qc->off ? "false" : "true", ver);
+	snprintf(buf, sizeof(buf), ",\"%s\":{\"enabled\":%s,\"mrdisc\":%s,\"version\":%s", proto,
+		 qc->off ? "false" : "true", mrdisc ? "true" : "false", ver);
 	if (ipc_send(sd, buf, strlen(buf)) < 0)
 		return -1;
 
@@ -547,8 +547,8 @@ int iface_show(int sd, enum show_mode mode)
 				 iface->threshold, iface->mrdisc ? "true" : "false", role,
 				 iface->proxy_querier ? "true" : "false");
 			if (ipc_send(sd, line, strlen(line)) < 0 ||
-			    qconf_show(sd, "igmp", &iface->qconf[0]) < 0 ||
-			    qconf_show(sd, "mld", &iface->qconf[1]) < 0 ||
+			    qconf_show(sd, "igmp", &iface->qconf[0], iface->mrdisc & MRDISC_IGMP) < 0 ||
+			    qconf_show(sd, "mld", &iface->qconf[1], iface->mrdisc & MRDISC_MLD) < 0 ||
 			    ipc_send(sd, "}", 1) < 0)
 				return -1;
 			first = 0;
