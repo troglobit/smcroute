@@ -171,7 +171,6 @@ static int server_loop(int conf_ok)
 	return 0;
 }
 
-/* Owned by -p USER:GROUP, so the files can be removed at exit */
 static void rundir_init(void)
 {
 	struct stat st;
@@ -181,12 +180,24 @@ static void rundir_init(void)
 
 	if (mkdir(run_dir, 0755) && errno != EEXIST) {
 		smclog(LOG_WARNING, "Failed creating %s: %s", run_dir, strerror(errno));
+		use_rundir = 0;
 		return;
 	}
 	if (lstat(run_dir, &st) || !S_ISDIR(st.st_mode)) {
 		smclog(LOG_WARNING, "%s is not a directory", run_dir);
-		return;
+		use_rundir = 0;
 	}
+}
+
+/*
+ * Owned by -p USER:GROUP, so the files can be removed at exit.  Not
+ * before the files are created, root may lack CAP_DAC_OVERRIDE.
+ */
+static void rundir_chown(void)
+{
+	if (!use_rundir)
+		return;
+
 	if (chown(run_dir, uid, gid))
 		smclog(LOG_WARNING, "Failed setting owner %d:%d on %s: %s", uid, gid,
 		       run_dir, strerror(errno));
@@ -256,6 +267,7 @@ static int start_server(void)
 
 	/* Everything setup, notify any clients waiting for us */
 	notify_ready(pid_path, uid, gid);
+	rundir_chown();
 
 	/* Drop root privileges before entering the server loop */
 	if (cap_drop_root(uid, gid)) {

@@ -25,8 +25,12 @@ fi
 ip link set lo up
 touch "/tmp/$NM/conf"
 
+command -v setpriv >/dev/null || SKIP "setpriv missing"
+
+# Like smcroute.service, without CAP_DAC_OVERRIDE
 print "Starting smcrouted -i rundir -p nobody ..."
-../src/smcrouted -f "/tmp/$NM/conf" -n -i rundir -p nobody -l debug &
+setpriv --bounding-set -dac_override \
+	../src/smcrouted -f "/tmp/$NM/conf" -n -i rundir -p nobody -l debug &
 sleep 1
 
 ls -la "$dir"
