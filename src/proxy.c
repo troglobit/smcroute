@@ -118,6 +118,7 @@ struct proxy_iface {
 	int           sd[NELEMS(control_groups)];	/* -1 if not joined */
 	struct querier querier[2];			/* IPv4, IPv6 */
 	int           parent;				/* ifindex below a VLAN interface */
+	int           off[2];				/* families disabled when added */
 	TAILQ_HEAD(, member) members;
 };
 
@@ -341,6 +342,12 @@ static int max_gen(struct proxy_iface *pif, int family)
 	int gen = qconf_of(pif, family)->gen;
 
 	return gen ? gen : 3;
+}
+
+/* Is @family proxied on @pif? */
+static int active(struct proxy_iface *pif, int family)
+{
+	return !pif->off[family == AF_INET6] && iface_get_vif(family, pif->iface) != NO_VIF;
 }
 
 static time_t now(void)
@@ -682,6 +689,9 @@ static void upjoin_sync(inet_addr_t *group)
 	struct upjoin *uj;
 	int exclude, num = 0;
 
+	if (!active(upstream, group->ss_family))
+		return;
+
 	exclude = any_exclude(group);
 	if (!exclude)
 		num = upjoin_sources(group, &srcs);
@@ -797,18 +807,18 @@ int proxy_oifs(struct mroute *kern)
 	in = pif_find(iface_find_by_inbound(kern));
 	if (!in)
 		return 0;
+	if (!active(in, kern->group.ss_family))
+		return 0;
 	if (in->role == PROXY_DOWNSTREAM && !allowed(in->iface, &kern->group))
 		return 0;
 
 	TAILQ_FOREACH(pif, &pif_list, link) {
 		vifi_t vif;
 
-		if (pif == in)
+		if (pif == in || !active(pif, kern->group.ss_family))
 			continue;
 
 		vif = iface_get_vif(kern->group.ss_family, pif->iface);
-		if (vif == NO_VIF)
-			continue;
 
 		if (pif->role == PROXY_UPSTREAM || wants(pif, kern)) {
 			kern->ttl[vif] = pif->iface->threshold;
@@ -870,7 +880,7 @@ static void querier_tick(struct proxy_iface *pif, int family, time_t t)
 	struct querier *q = querier_of(pif, family);
 	inet_addr_t me;
 
-	if (iface_get_vif(family, pif->iface) == NO_VIF)
+	if (!active(pif, family))
 		return;
 
 	if (querier_addr(pif, family, &me) < 0) {
@@ -1056,8 +1066,10 @@ static void pif_add(struct iface *iface, int role)
 	TAILQ_INIT(&pif->members);
 	for (i = 0; i < NELEMS(pif->sd); i++)
 		pif->sd[i] = -1;
-	for (i = 0; i < NELEMS(pif->querier); i++)
+	for (i = 0; i < NELEMS(pif->querier); i++) {
 		pif->querier[i].gen.cur = max_gen(pif, family_of(i));
+		pif->off[i] = iface->qconf[i].off;
+	}
 
 	if (TAILQ_EMPTY(&pif_list))
 		timer_add(1, sweep, NULL);
@@ -1070,7 +1082,7 @@ static void pif_add(struct iface *iface, int role)
 			inet_addr_t group = { 0 };
 
 			inet_str2addr(control_groups[i], &group);
-			if (iface_get_vif(group.ss_family, iface) == NO_VIF)
+			if (!active(pif, group.ss_family))
 				continue;
 
 			pif->sd[i] = mcgroup_join(iface, NULL, &group);
@@ -1132,7 +1144,7 @@ void proxy_sync(struct iface *iface)
 	}
 
 	pif = pif_find(iface);
-	if (pif && pif->role == role) {
+	if (pif && pif->role == role && pif->off[0] == iface->qconf[0].off && pif->off[1] == iface->qconf[1].off) {
 		time_t t = now();
 		size_t i;
 
@@ -1158,7 +1170,7 @@ static struct proxy_iface *downstream(struct iface *iface, inet_addr_t *group)
 		return NULL;
 	if (!is_multicast(group) || is_linklocal_mcast(group))
 		return NULL;
-	if (!allowed(iface, group))
+	if (!active(pif, group->ss_family) || !allowed(iface, group))
 		return NULL;
 
 	return pif;
@@ -1184,6 +1196,9 @@ void proxy_query(struct iface *iface, inet_addr_t *src, inet_addr_t *group, int 
 
 	/* proxy queries from 0.0.0.0 or :: never win */
 	if (is_anyaddr(src))
+		return;
+
+	if (!active(pif, src->ss_family))
 		return;
 
 	q = querier_of(pif, src->ss_family);
@@ -1511,7 +1526,7 @@ static int show_querier(int sd, struct proxy_iface *pif, int family, time_t t, e
 	const char *state;
 	inet_addr_t me;
 
-	if (iface_get_vif(family, pif->iface) == NO_VIF)
+	if (!active(pif, family))
 		return 0;
 
 	switch (querier_addr(pif, family, &me)) {

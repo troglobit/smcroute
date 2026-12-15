@@ -230,6 +230,18 @@ and
 .Va force_mld_version
 sysctl.
 .Pp
+.Cm igmp off
+and
+.Cm mld off
+keep one protocol out of the proxy on the interface.  On a
+.Cm downstream
+no queries are sent and reports are ignored, on the
+.Cm upstream
+no groups are joined, and the proxy forwards nothing of that address
+family to or from the interface.  Static
+.Cm mroute
+directives are not affected.
+.Pp
 .Sy Note:
 all
 .Cm phyint
@@ -390,7 +402,7 @@ etc.  Wildcards are available for inbound interfaces.
 #   router-alert <on|off>
 #   proxy-limit <0-1000000>
 #   phyint IFNAME <enable|disable> [mrdisc] [upstream|downstream] [proxy-querier] [ttl-threshold <1-255>] [QUERIER ...]
-#   QUERIER: [igmpv1|igmpv2|igmpv3] [mldv1|mldv2]
+#   QUERIER: [igmp|mld <on|off>] [igmpv1|igmpv2|igmpv3] [mldv1|mldv2]
 #            [query-interval <1-1024>] [response-interval <1-1024>]
 #            [last-member-interval <1-1024>] [robustness <2-10>]
 #            The last four also take an igmp- or mld- prefix.

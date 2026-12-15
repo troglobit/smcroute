@@ -35,6 +35,7 @@ extern const char *qconf_name[QC_NUM];
 struct qconf {
 	uint16_t val[QC_NUM];		/* 0: global */
 	uint8_t  gen;			/* Highest IGMP version, MLD + 1, 0: 3 */
+	uint8_t  off;
 };
 
 struct iface {

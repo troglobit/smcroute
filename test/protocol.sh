@@ -1,6 +1,6 @@
 #!/bin/sh
 # Verifies the per-protocol phyint settings: IGMP and MLD each with
-# their own query interval, and an IGMP version.
+# their own query interval, an IGMP version, and MLD turned off.
 #set -x
 
 # shellcheck source=/dev/null
@@ -60,10 +60,18 @@ print "Verifying JSON ..."
 jq -e --arg dif "$DIF" 'any(.interfaces[]; .name == $dif
 	and .igmp.version == 2 and .igmp."query-interval" == 2 and .igmp.robustness == 3
 	and .igmp."response-interval" == null
-	and .mld.version == null and .mld."query-interval" == 6
+	and .mld.enabled and .mld.version == null and .mld."query-interval" == 6
 	and .mld."response-interval" == 3 and .mld.robustness == null)' "/tmp/$NM/ifaces" || FAIL
 ../src/smcroutectl -j -u "/tmp/$NM/sock" show querier | tee "/tmp/$NM/querier"
 jq -e 'any(.querier[]; .family == "ipv4" and .interval == 2 and .version == 2)
    and any(.querier[]; .family == "ipv6" and .interval == 6 and .version == 2)' "/tmp/$NM/querier" || FAIL
+
+print "Turning MLD off ..."
+echo "phyint $DIF enable downstream mld off" > "/tmp/$NM/conf"
+../src/smcroutectl -u "/tmp/$NM/sock" reload
+sleep 1
+../src/smcroutectl -j -u "/tmp/$NM/sock" show querier | tee "/tmp/$NM/querier"
+jq -e 'any(.querier[]; .family == "ipv4" and .interval == 125 and .version == 3)
+   and all(.querier[]; .family != "ipv6")' "/tmp/$NM/querier" || FAIL
 
 OK

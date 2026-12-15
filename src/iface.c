@@ -495,7 +495,8 @@ static int qconf_show(int sd, const char *proto, const struct qconf *qc)
 
 	if (qc->gen)
 		snprintf(ver, sizeof(ver), "%d", qc->gen - mld);
-	snprintf(buf, sizeof(buf), ",\"%s\":{\"version\":%s", proto, ver);
+	snprintf(buf, sizeof(buf), ",\"%s\":{\"enabled\":%s,\"version\":%s", proto,
+		 qc->off ? "false" : "true", ver);
 	if (ipc_send(sd, buf, strlen(buf)) < 0)
 		return -1;
 

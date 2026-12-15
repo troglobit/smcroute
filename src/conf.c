@@ -410,7 +410,7 @@ static int conf_phyint(struct conf *conf, int enable, char *iif, const struct ph
  *    proxy-limit <0-1000000>
  *    phyint IFNAME <enable|disable> [mrdisc] [upstream|downstream] [proxy-querier] [ttl-threshold <1-255>] [QUERIER ...]
  *
- *    QUERIER: igmpv<1-3>, mldv<1-2>, and
+ *    QUERIER: igmp <on|off>, mld <on|off>, igmpv<1-3>, mldv<1-2>, and
  *             query-interval <1-1024>, response-interval <1-1024>,
  *             last-member-interval <1-1024>, robustness <2-10>,
  *             each also with an igmp- or mld- prefix
@@ -521,6 +521,13 @@ int conf_parse(struct conf *conf, int do_vifs)
 				opt.proxy_querier = 1;
 			} else if (match("ttl-threshold", token)) {
 				ttl = pop_token(&line);
+			} else if (!strcmp(token, "igmp") || !strcmp(token, "mld")) {
+				char *arg = pop_token(&line);
+
+				if (arg && !strcmp(arg, "off"))
+					opt.qconf[token[0] == 'm'].off = 1;
+				else if (!arg || strcmp(arg, "on"))
+					WARN("phyint %s %s: expected on or off", iif ? iif : "", token);
 			} else if ((ver = version(token, "igmpv", 3))) {
 				opt.qconf[0].gen = ver;
 			} else if ((ver = version(token, "mldv", 2))) {
