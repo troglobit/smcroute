@@ -253,6 +253,19 @@ option to get details for each multicast route.
 .It Nm version
 Show program version and support information.
 .El
+.Sh FILES
+.Bl -tag -width /var/run/smcroute/sock -compact
+.It Pa /var/run/smcroute/sock
+Default IPC socket of
+.Nm smcrouted ,
+or
+.Pa /var/run/NAME/sock
+with
+.Fl i Ar NAME .
+The
+.Pa /var/run
+part is set at build time.
+.El
 .Sh COMPATIBILITY
 Options and commands from older releases that still work.  Use the
 current form in new scripts.
