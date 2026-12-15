@@ -211,6 +211,25 @@ to set it for that protocol only:
 phyint lan0 enable downstream igmp-query-interval 30 mld-robustness 3
 .Ed
 .Pp
+.Cm igmpv1 ,
+.Cm igmpv2
+and
+.Cm mldv1
+set the highest version to query with on a
+.Cm downstream ,
+for hosts that do not answer IGMPv3 or MLDv2 queries.  The default is
+.Cm igmpv3
+and
+.Cm mldv2 .
+Older queriers and hosts on the link lower the version further, as
+before.  The version of the reports sent on the
+.Cm upstream
+is up to the kernel, on Linux see the
+.Va force_igmp_version
+and
+.Va force_mld_version
+sysctl.
+.Pp
 .Sy Note:
 all
 .Cm phyint
@@ -371,9 +390,10 @@ etc.  Wildcards are available for inbound interfaces.
 #   router-alert <on|off>
 #   proxy-limit <0-1000000>
 #   phyint IFNAME <enable|disable> [mrdisc] [upstream|downstream] [proxy-querier] [ttl-threshold <1-255>] [QUERIER ...]
-#   QUERIER: [query-interval <1-1024>] [response-interval <1-1024>]
+#   QUERIER: [igmpv1|igmpv2|igmpv3] [mldv1|mldv2]
+#            [query-interval <1-1024>] [response-interval <1-1024>]
 #            [last-member-interval <1-1024>] [robustness <2-10>]
-#            Each also takes an igmp- or mld- prefix.
+#            The last four also take an igmp- or mld- prefix.
 #   mfilter [from IFNAME] <allow|deny> group GROUP[/LEN]
 #   mgroup from IIF [source ADDR[/LEN]] group GROUP[/LEN]
 #   mroute from IIF [source ADDR[/LEN]] group GROUP[/LEN] to OIF [OIF ...]

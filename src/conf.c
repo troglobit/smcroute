@@ -119,6 +119,17 @@ static int match(char *keyword, char *token)
 	return !strncmp(keyword, token, len);
 }
 
+/* The N of e.g. igmpvN, 0 if @token is something else */
+static int version(const char *token, const char *proto, int max)
+{
+	size_t len = strlen(proto);
+
+	if (strncmp(token, proto, len) || token[len] < '1' || token[len] > '0' + max || token[len + 1])
+		return 0;
+
+	return token[len] - '0';
+}
+
 int conf_mgroup(struct conf *conf, int cmd, char *iif, char *source, char *group)
 {
 	inet_addr_t src = { 0 }, grp = { 0 };
@@ -399,7 +410,8 @@ static int conf_phyint(struct conf *conf, int enable, char *iif, const struct ph
  *    proxy-limit <0-1000000>
  *    phyint IFNAME <enable|disable> [mrdisc] [upstream|downstream] [proxy-querier] [ttl-threshold <1-255>] [QUERIER ...]
  *
- *    QUERIER: query-interval <1-1024>, response-interval <1-1024>,
+ *    QUERIER: igmpv<1-3>, mldv<1-2>, and
+ *             query-interval <1-1024>, response-interval <1-1024>,
  *             last-member-interval <1-1024>, robustness <2-10>,
  *             each also with an igmp- or mld- prefix
  *    mfilter  [from IFNAME] <allow|deny> group MCGROUP
@@ -438,6 +450,7 @@ int conf_parse(struct conf *conf, int do_vifs)
 		int   deny = -1;
 		char *token;
 		int   timer;
+		int   ver;
 		glob_t gl;
 		size_t i;
 
@@ -508,6 +521,10 @@ int conf_parse(struct conf *conf, int do_vifs)
 				opt.proxy_querier = 1;
 			} else if (match("ttl-threshold", token)) {
 				ttl = pop_token(&line);
+			} else if ((ver = version(token, "igmpv", 3))) {
+				opt.qconf[0].gen = ver;
+			} else if ((ver = version(token, "mldv", 2))) {
+				opt.qconf[1].gen = ver + 1;
 			} else if (proxy_conf_phyint(NULL, token, NULL)) {
 				if (proxy_conf_phyint(&opt, token, pop_token(&line)) < 0)
 					WARN("phyint %s %s: value out of range", iif ? iif : "", token);

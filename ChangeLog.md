@@ -42,6 +42,9 @@ All notable changes to the project are documented in this file.
   `robustness` and `router-timeout`.  The first four also per `phyint`,
   as `query-interval`, `response-interval`, `last-member-interval` and
   `robustness`, and per protocol with an `igmp-` or `mld-` prefix
+- `phyint IFNAME igmpv1|igmpv2|mldv1` sets the highest version to query
+  with on a downstream, for hosts that do not answer IGMPv3 or MLDv2
+  queries
 - Proxy queries, RFC 4541: a `downstream` interface without an address
   queries from 0.0.0.0 or ::, and `phyint IFNAME proxy-querier` forces
   it.  Such queries never win an election and stop when a real querier

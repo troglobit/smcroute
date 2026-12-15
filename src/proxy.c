@@ -335,6 +335,14 @@ static int last_member_time(struct proxy_iface *pif, int family)
 	return robustness(pif, family) * qval(pif, family, QC_LAST_MEMBER_INTERVAL);
 }
 
+/* Highest protocol generation to use, IGMPv3 and MLDv2 unless configured */
+static int max_gen(struct proxy_iface *pif, int family)
+{
+	int gen = qconf_of(pif, family)->gen;
+
+	return gen ? gen : 3;
+}
+
 static time_t now(void)
 {
 	struct timespec ts;
@@ -380,10 +388,10 @@ static void gen_seen(struct gen *g, int gen, time_t expires)
 	g->expires = expires;
 }
 
-static void gen_tick(struct gen *g, time_t t)
+static void gen_tick(struct gen *g, int max, time_t t)
 {
-	if (g->cur < 3 && g->expires <= t)
-		g->cur = 3;
+	if (g->cur > max || (g->cur < max && g->expires <= t))
+		g->cur = max;
 }
 
 /* Our address of @family on @iface, 0 if none */
@@ -1014,8 +1022,8 @@ static void sweep(void *arg)
 	TAILQ_FOREACH(pif, &pif_list, link) {
 		struct member *m, *mtmp;
 
-		gen_tick(&pif->querier[0].gen, t);
-		gen_tick(&pif->querier[1].gen, t);
+		gen_tick(&pif->querier[0].gen, max_gen(pif, AF_INET), t);
+		gen_tick(&pif->querier[1].gen, max_gen(pif, AF_INET6), t);
 		if (pif->role != PROXY_DOWNSTREAM)
 			continue;
 
@@ -1024,7 +1032,7 @@ static void sweep(void *arg)
 		querier_tick(pif, AF_INET6, t);
 #endif
 		TAILQ_FOREACH_SAFE(m, &pif->members, link, mtmp) {
-			gen_tick(&m->gen, t);
+			gen_tick(&m->gen, 3, t);
 			if (!m->leaving)
 				member_age(m, t);
 		}
@@ -1049,7 +1057,7 @@ static void pif_add(struct iface *iface, int role)
 	for (i = 0; i < NELEMS(pif->sd); i++)
 		pif->sd[i] = -1;
 	for (i = 0; i < NELEMS(pif->querier); i++)
-		pif->querier[i].gen.cur = 3;
+		pif->querier[i].gen.cur = max_gen(pif, family_of(i));
 
 	if (TAILQ_EMPTY(&pif_list))
 		timer_add(1, sweep, NULL);

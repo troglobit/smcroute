@@ -1,6 +1,6 @@
 #!/bin/sh
 # Verifies the per-protocol phyint settings: IGMP and MLD each with
-# their own query interval.
+# their own query interval, and an IGMP version.
 #set -x
 
 # shellcheck source=/dev/null
@@ -25,7 +25,7 @@ echo "phyint $DIF enable downstream igmp-robustness 99" > "/tmp/$NM/bad"
 
 print "Creating config ..."
 cat <<EOF2 > "/tmp/$NM/conf"
-phyint $DIF enable downstream igmp-query-interval 2 igmp-robustness 3 mld-query-interval 6 mld-response-interval 3
+phyint $DIF enable downstream igmpv2 igmp-query-interval 2 igmp-robustness 3 mld-query-interval 6 mld-response-interval 3
 EOF2
 cat "/tmp/$NM/conf"
 
@@ -43,25 +43,27 @@ kill $CTRL
 
 print "Analyzing ..."
 cat "/tmp/$NM/ctrl"
-igmp=$(grep -c "IGMP v3 query, general" "/tmp/$NM/ctrl")
+igmp2=$(grep -c "IGMP v2 query, general" "/tmp/$NM/ctrl")
+igmp3=$(grep -c "IGMP v3 query" "/tmp/$NM/ctrl")
 mld=$(grep -c "MLD v2 query, general" "/tmp/$NM/ctrl")
 resp=$(sed -n 's/.*MLD v2 query, general, max resp \([0-9.]*\).*/\1/p' "/tmp/$NM/ctrl" | sort -u | tr '\n' ' ')
-echo " => $igmp IGMP general queries, expected >= 4: 3 at startup, then every 2 sec"
+echo " => $igmp2 IGMPv2 general queries, expected >= 4: 3 at startup, then every 2 sec"
+echo " => $igmp3 IGMPv3 queries, expected 0"
 echo " => $mld MLD general queries, expected 2: at startup, the next after 6 sec"
 echo " => MLD max response time(s), in sec: $resp, expected 3.0"
 
 # shellcheck disable=SC2166 disable=SC2086
-[ $igmp -ge 4 -a $mld -eq 2 -a "$resp" = "3.0 " ] || FAIL
+[ $igmp2 -ge 4 -a $igmp3 -eq 0 -a $mld -eq 2 -a "$resp" = "3.0 " ] || FAIL
 
 print "Verifying JSON ..."
 ../src/smcroutectl -j -u "/tmp/$NM/sock" show interfaces | tee "/tmp/$NM/ifaces"
 jq -e --arg dif "$DIF" 'any(.interfaces[]; .name == $dif
-	and .igmp."query-interval" == 2 and .igmp.robustness == 3
+	and .igmp.version == 2 and .igmp."query-interval" == 2 and .igmp.robustness == 3
 	and .igmp."response-interval" == null
-	and .mld."query-interval" == 6
+	and .mld.version == null and .mld."query-interval" == 6
 	and .mld."response-interval" == 3 and .mld.robustness == null)' "/tmp/$NM/ifaces" || FAIL
 ../src/smcroutectl -j -u "/tmp/$NM/sock" show querier | tee "/tmp/$NM/querier"
-jq -e 'any(.querier[]; .family == "ipv4" and .interval == 2)
-   and any(.querier[]; .family == "ipv6" and .interval == 6)' "/tmp/$NM/querier" || FAIL
+jq -e 'any(.querier[]; .family == "ipv4" and .interval == 2 and .version == 2)
+   and any(.querier[]; .family == "ipv6" and .interval == 6 and .version == 2)' "/tmp/$NM/querier" || FAIL
 
 OK

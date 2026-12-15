@@ -47,10 +47,6 @@ and mcproxy do for most setups.  Left for later:
     with a set of groups; a `proxy` directive mapping group ranges to
     upstreams would be the natural syntax, with `proxy_oifs()` picking
     the upstream per entry instead of the global `upstream`
-  - The IGMP/MLD version to start querying with is always the latest,
-    with fallback per link and per group when older hosts appear.  A
-    per-interface `phyint` option, `igmpv2`/`mldv1`, would let hosts
-    that choke on v3 queries be served from the start
   - A non-querier keeps its own timers.  RFC 3376 §6.2.1 has it adopt
     the elected querier's QQI and QRV from the QQIC and QRV fields of
     its queries, `proxy_query()` gets the whole query so the fields are

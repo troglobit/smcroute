@@ -489,20 +489,21 @@ mifi_t iface_match_mif_by_name(const char *ifname, struct ifmatch *state, struct
 /* The settings of one protocol on a phyint, null where the global one applies */
 static int qconf_show(int sd, const char *proto, const struct qconf *qc)
 {
-	char buf[64];
+	char buf[64], ver[12] = "null";
+	int mld = proto[0] == 'm';
 	int i;
 
-	snprintf(buf, sizeof(buf), ",\"%s\":{", proto);
+	if (qc->gen)
+		snprintf(ver, sizeof(ver), "%d", qc->gen - mld);
+	snprintf(buf, sizeof(buf), ",\"%s\":{\"version\":%s", proto, ver);
 	if (ipc_send(sd, buf, strlen(buf)) < 0)
 		return -1;
 
 	for (i = 0; i < QC_NUM; i++) {
-		const char *sep = i ? "," : "";
-
 		if (qc->val[i])
-			snprintf(buf, sizeof(buf), "%s\"%s\":%d", sep, qconf_name[i], qc->val[i]);
+			snprintf(buf, sizeof(buf), ",\"%s\":%d", qconf_name[i], qc->val[i]);
 		else
-			snprintf(buf, sizeof(buf), "%s\"%s\":null", sep, qconf_name[i]);
+			snprintf(buf, sizeof(buf), ",\"%s\":null", qconf_name[i]);
 		if (ipc_send(sd, buf, strlen(buf)) < 0)
 			return -1;
 	}
