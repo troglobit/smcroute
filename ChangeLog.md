@@ -69,6 +69,8 @@ All notable changes to the project are documented in this file.
   named after the identity and owned by the user from `-p USER`, so
   they are removed at exit also after dropping root.  `smcroute.service`
   lets systemd create and remove the directory
+- New template unit `smcroute@.service`, for more instances:
+  `smcroute@NAME.service` runs `smcrouted -i NAME`
 - `smcrouted` exits with code 69 when it gets no multicast routing
   socket because another daemon holds them.  It used to carry on
   without one.  With only the IPv4 or the IPv6 socket in use it logs

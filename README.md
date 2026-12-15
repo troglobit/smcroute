@@ -476,6 +476,14 @@ Check that it started properly by inspecting the system log, or:
 
     $ sudo systemctl status smcroute.service
 
+To run more instances, e.g., one per routing table as in [Multiple
+Routing Tables](#multiple-routing-tables), use the template unit.  The
+instance name is the identity, so
+`smcroute@mrt1.service` runs `smcrouted -i mrt1`, which reads
+`/etc/mrt1.conf` and `/etc/default/mrt1`:
+
+    $ sudo systemctl enable --now smcroute@mrt1.service
+
 ### Static Build
 
 Some people want to build statically, to do this with `autoconf` add the

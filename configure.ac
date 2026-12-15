@@ -10,7 +10,7 @@ AM_SILENT_RULES([yes])
 
 AC_CONFIG_SRCDIR([src/smcrouted.c])
 AC_CONFIG_HEADERS([config.h])
-AC_CONFIG_FILES([Makefile man/Makefile src/Makefile test/Makefile smcroute.service])
+AC_CONFIG_FILES([Makefile man/Makefile src/Makefile test/Makefile smcroute.service smcroute@.service])
 AC_CANONICAL_HOST
 
 # Older versions of autoconf (<2.58) do not have AC_CONFIG_MACRO_DIR()

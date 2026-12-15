@@ -10,7 +10,7 @@ SUBDIRS                += test
 endif
 
 if HAVE_SYSTEMD
-systemd_DATA            = smcroute.service
+systemd_DATA            = smcroute.service smcroute@.service
 endif
 
 ## Check if tagged in git

@@ -24,6 +24,7 @@ missing
 smcrouted
 smcroutectl
 smcroute.service
+smcroute@.service
 stamp-h1
 *.tar.*
 .dirstamp
