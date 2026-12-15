@@ -25,20 +25,19 @@ jobs:
       - name: Creating Makefiles ...
         run: |
           ./autogen.sh
-          ./configure --prefix= --enable-mrdisc --enable-test
+          ./configure --prefix=
       - name: Enable unprivileged userns (unshare)
         run: |
           sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0
       - name: Build release ...
         run: |
-          make release || (cat test/test-suite.log; false)
-          ls -lF ../
+          make distcheck || (find . -name test-suite.log -exec cat {} +; false)
           mkdir -p artifacts/
-          mv ../*.tar.* artifacts/
+          mv *.tar.* artifacts/
+          ls -lF artifacts/
       - name: Extract ChangeLog entry ...
         run: |
-          awk '/-----*/{if (x == 1) exit; x=1;next}x' ChangeLog.md \
-              |head -n -1 > release.md
+          ./doc/mkrel.sh < ChangeLog.md > release.md
           cat release.md
       - uses: ncipollo/release-action@v1
         with:

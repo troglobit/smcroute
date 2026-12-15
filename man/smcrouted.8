@@ -621,6 +621,48 @@ etc.
 .It 77   Ta EX_NOPERM      Ta Not enough permissions to run
 .It 78   Ta EX_CONFIG      Ta Parse error in configuration file
 .El
+.Sh LIMITATIONS
+The IGMP/MLD proxy covers the common case: an edge router or gateway
+with hosts on its
+.Cm downstream
+interfaces and one path towards the sources.  Some features of larger
+proxies, e.g., mcproxy, are left out:
+.Bl -bullet
+.It
+One
+.Cm upstream
+interface per daemon.  Groups cannot be divided between several
+upstream interfaces.
+.It
+Lightweight IGMPv3 and MLDv2, RFC 5790.  A membership is either a list
+of sources to include, or all sources.  The source list of a report in
+exclude mode is ignored, and no group-and-source specific queries are
+sent.
+.It
+.Cm mfilter
+matches on the group only.  There are no filters per source, and none
+for the upstream interface.
+.It
+Queries start out as IGMPv3 and MLDv2, with fallback per interface and
+group when older hosts are heard.  The version cannot be set per
+interface.
+.It
+When another querier is elected,
+.Nm
+keeps its own timers.  It does not adopt the query interval and
+robustness of that querier, RFC 3376 section 6.2.1, so use the same
+values on all routers on a link.
+.It
+There is no loop detection.  As in RFC 4605, the interfaces must form
+a tree with the
+.Cm upstream
+towards its root.
+.It
+Proxy queries,
+.Cm proxy-querier ,
+and the topology query are Linux only.  Outside Linux only IGMP
+proxying has been tested, on FreeBSD.
+.El
 .Sh COMPATIBILITY
 Options from older releases that still work.  Use the current form in
 new setups.

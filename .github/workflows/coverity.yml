@@ -56,7 +56,7 @@ jobs:
       - name: Configure
         run: |
           ./autogen.sh
-          ./configure --prefix= --enable-mrdisc
+          ./configure --prefix=
       - name: Build
         run: |
           export PATH=`pwd`/coverity/bin:$PATH

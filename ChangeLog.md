@@ -3,7 +3,7 @@ ChangeLog
 
 All notable changes to the project are documented in this file.
 
-[UNRELEASED][]
+[3.0.0][UNRELEASED]
 -----------------------
 
 > [!IMPORTANT]
@@ -26,17 +26,23 @@ All notable changes to the project are documented in this file.
 
 ### Changes
 
-- A line in `smcroute.conf` ending in `\` continues on the next line
-- `router-alert off` sends queries without the IP Router Alert option,
-  for hosts that drop packets with IP options
-- Add IGMP/MLD proxying, RFC 4605: `phyint IFNAME upstream|downstream`
-  in `smcroute.conf`.  `smcrouted` acts as querier on the downstream
-  interfaces, tracks memberships per group and, for IGMPv3/MLDv2, per
-  source, and subscribes to them on the upstream interface.  Replaces
-  igmpproxy and mcproxy in most setups, with SSM through the proxy, and
-  can be combined with static routes
-- Add `smcroutectl show members`, also as JSON, listing the proxy
-  interfaces, elected queriers and learned memberships
+- Add support for IGMP/MLD proxying, according to [RFC4605][], a new
+  setting `phyint IFNAME upstream|downstream` in `smcroute.conf`.
+  `smcrouted` acts as querier on the downstream interfaces, tracks
+  memberships per group and, for IGMPv3/MLDv2, per source, and
+  subscribes to them on the upstream interface.  Replaces igmpproxy and
+  mcproxy in most setups, with SSM through the proxy, and can be
+  combined with static routes.  Use `configure --disable-proxy` to build
+  SMCRoute without this feature
+- Add `smcroutectl show members`, with JSON, listing proxy interfaces,
+  elected queriers and learned memberships
+- Add `smcroutectl show querier`, with JSON, the IGMP and MLD querier
+  state of each proxy downstream interface
+- `smcroutectl -j show routes` lists packets, bytes and wrong-if for
+  the routes in the kernel
+- `smcroutectl -j show interfaces` lists the `phyint` settings:
+  ttl-threshold, mrdisc, role, proxy-querier and the querier settings
+  for IGMP and MLD
 - Querier timers can be set in `smcroute.conf`: `global-query-interval`,
   `global-response-interval`, `global-last-member-interval`,
   `robustness` and `router-timeout`.  The first four also per `phyint`,
@@ -49,15 +55,16 @@ All notable changes to the project are documented in this file.
   discovery for one protocol only
 - `phyint IFNAME igmp off` and `mld off` keep one protocol out of the
   proxy on an interface
-- Proxy queries, RFC 4541: a `downstream` interface without an address
-  queries from 0.0.0.0 or ::, and `phyint IFNAME proxy-querier` forces
+- `router-alert off` sends queries without the IP Router Alert option,
+  for hosts that drop packets with IP options
+- A line in `smcroute.conf` ending in `\` continues on the next line
+- Proxy queries, [RFC4541][]: a `downstream` interface without an address
+  queries from 0.0.0.0 or ::, use `phyint IFNAME proxy-querier` to force
   it.  Such queries never win an election and stop when a real querier
   is heard.  Linux only
-- Topology query, RFC 4541: a general query when a port of a bridge
+- Topology query, [RFC4541][]: a general query when a port of a bridge
   starts forwarding, on the `downstream` that is the bridge or a VLAN
   interface on it.  `topology-query off` disables it.  Linux only
-- Add `smcroutectl show querier`, the IGMP and MLD querier state of
-  each proxy downstream interface, also as JSON
 - Add `mfilter [from IFNAME] allow|deny group GROUP[/LEN]` to keep
   groups, e.g., SSDP, out of the IGMP/MLD proxy.  The longest matching
   prefix decides
@@ -68,11 +75,6 @@ All notable changes to the project are documented in this file.
   kernel modules, kernel logs, the clock, host name and devices
 - New configure option `--with-group=NAME` sets the group of the IPC
   socket, for the members of, e.g., `wheel` to run `smcroutectl`
-- `smcroutectl -j show routes` lists packets, bytes and wrong-if for
-  the routes in the kernel
-- `smcroutectl -j show interfaces` lists the `phyint` settings:
-  ttl-threshold, mrdisc, role, proxy-querier and the querier settings
-  for IGMP and MLD
 - `-p USER` keeps `CAP_NET_RAW` next to `CAP_NET_ADMIN`, for the IGMP
   and MLD sockets of the proxy
 - The PID file and IPC socket are in the runtime directory `/run/NAME/`,
@@ -92,11 +94,10 @@ All notable changes to the project are documented in this file.
   at most once a second, and sends a termination message when stopped.
   Use `--disable-mrdisc` to build without it; `--enable-mrdisc` is
   still accepted
-- The tests are built by default on Linux, `--disable-test` leaves
-  them out.  `make check` first checks that the tools they need are
-  installed.  They use `msend`, `mreceive` and `mprobe` from [mtools][]
-  v3.3 or later instead of `ping` and `tshark`
-- New configure option `--disable-proxy`
+- The tests are built by default on Linux, `--disable-test` omits them.
+  `make check` first checks that the tools they need are installed.
+  They use `msend`, `mreceive` and `mprobe` from [mtools][] v3.3, the
+  same tools the kernel selftests use
 
 ### Fixes
 
@@ -844,9 +845,11 @@ Initial public release by Carsten Schill.
 
 [mrdisc]:     https://github.com/troglobit/mrdisc
 [RFC4286]:    https://tools.ietf.org/html/rfc4286
+[RFC4541]:    https://tools.ietf.org/html/rfc4541
+[RFC4605]:    https://tools.ietf.org/html/rfc4605
 [mtools]:     https://github.com/troglobit/mtools
-[UNRELEASED]: https://github.com/troglobit/smcroute/compare/2.6.1...HEAD
-[v2.6.1]:     https://github.com/troglobit/smcroute/compare/2.6.0...2.6.1
+[UNRELEASED]: https://github.com/troglobit/smcroute/compare/2.6.0...HEAD
+[v3.0.0]:     https://github.com/troglobit/smcroute/compare/2.6.0...3.0.0
 [v2.6.0]:     https://github.com/troglobit/smcroute/compare/2.5.7...2.6.0
 [v2.5.7]:     https://github.com/troglobit/smcroute/compare/2.5.6...2.5.7
 [v2.5.6]:     https://github.com/troglobit/smcroute/compare/2.5.5...2.5.6
