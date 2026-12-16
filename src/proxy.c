@@ -70,6 +70,7 @@ struct gen {
 struct source {
 	TAILQ_ENTRY(source) link;
 	inet_addr_t addr;
+	time_t      created;
 	time_t      expires;
 };
 
@@ -82,7 +83,9 @@ struct member {
 	TAILQ_ENTRY(member) link;
 	inet_addr_t  group;
 	int          exclude;
+	time_t       created;
 	time_t       expires;		/* group timer, EXCLUDE mode */
+	inet_addr_t  reporter;		/* last host to report membership */
 	struct gen   gen;		/* lowest host version present */
 	int          leaving;		/* last member intervals left */
 	struct proxy_iface *pif;
@@ -478,12 +481,14 @@ static struct member *member_find(struct proxy_iface *pif, inet_addr_t *group)
 }
 
 /* Find or create the membership, flagging a change that affects forwarding */
-static struct member *member_get(struct proxy_iface *pif, inet_addr_t *group, int exclude, int *changed)
+static struct member *member_get(struct proxy_iface *pif, inet_addr_t *src, inet_addr_t *group,
+				 int exclude, int *changed)
 {
 	struct member *m;
 
 	m = member_find(pif, group);
 	if (m) {
+		m->reporter = *src;
 		if (exclude && !m->exclude) {
 			m->exclude = 1;
 			*changed = 1;
@@ -507,9 +512,11 @@ static struct member *member_get(struct proxy_iface *pif, inet_addr_t *group, in
 	}
 
 	num_members++;
-	m->pif     = pif;
-	m->group   = *group;
-	m->exclude = exclude;
+	m->pif      = pif;
+	m->group    = *group;
+	m->reporter = *src;
+	m->exclude  = exclude;
+	m->created  = now();
 	m->gen.cur = 3;
 	TAILQ_INIT(&m->sources);
 	TAILQ_INSERT_TAIL(&pif->members, m, link);
@@ -571,7 +578,8 @@ static int source_refresh(struct member *m, inet_addr_t *addr, time_t expires)
 			return 0;
 		}
 
-		s->addr = *addr;
+		s->addr    = *addr;
+		s->created = now();
 		TAILQ_INSERT_TAIL(&m->sources, s, link);
 		new = 1;
 	}
@@ -1247,7 +1255,7 @@ void proxy_report(struct iface *iface, inet_addr_t *src, inet_addr_t *group, int
 	if (!pif)
 		return;
 
-	m = member_get(pif, group, 1, &changed);
+	m = member_get(pif, src, group, 1, &changed);
 	if (!m)
 		return;
 
@@ -1276,7 +1284,7 @@ void proxy_include(struct iface *iface, inet_addr_t *src, inet_addr_t *group, in
 	if (!pif)
 		return;
 
-	m = member_get(pif, group, 0, &changed);
+	m = member_get(pif, src, group, 0, &changed);
 	if (!m)
 		return;
 
@@ -1376,6 +1384,11 @@ static const char *querier_str(struct proxy_iface *pif, int family, char *buf, s
 }
 
 /* Seconds until the membership times out, the longest of its timers */
+static long remaining(time_t expires, time_t t)
+{
+	return expires > t ? (long)(expires - t) : 0;
+}
+
 static long member_timeout(struct member *m, time_t t)
 {
 	struct source *s;
@@ -1386,7 +1399,7 @@ static long member_timeout(struct member *m, time_t t)
 			expires = s->expires;
 	}
 
-	return expires > t ? expires - t : 0;
+	return remaining(expires, t);
 }
 
 static int show_member(int sd, struct proxy_iface *pif, struct member *m, time_t t)
@@ -1417,14 +1430,16 @@ static int show_member_json(int sd, struct proxy_iface *pif, struct member *m, t
 	char line[256];
 
 	snprintf(line, sizeof(line), "%s{\"group\":\"%s\",\"interface\":\"%s\",\"mode\":\"%s\","
-		 "\"timeout\":%ld,\"sources\":[", first ? "" : ",", inet_addr2str(&m->group, g, sizeof(g)),
-		 pif->iface->ifname, m->exclude ? "exclude" : "include", member_timeout(m, t));
+		 "\"timeout\":%ld,\"uptime\":%ld,\"last-reporter\":\"%s\",\"sources\":[", first ? "" : ",",
+		 inet_addr2str(&m->group, g, sizeof(g)), pif->iface->ifname, m->exclude ? "exclude" : "include",
+		 member_timeout(m, t), (long)(t - m->created), inet_addr2str(&m->reporter, a, sizeof(a)));
 	if (ipc_send(sd, line, strlen(line)) < 0)
 		return -1;
 
 	TAILQ_FOREACH(s, &m->sources, link) {
-		snprintf(line, sizeof(line), "%s\"%s\"", s == TAILQ_FIRST(&m->sources) ? "" : ",",
-			 inet_addr2str(&s->addr, a, sizeof(a)));
+		snprintf(line, sizeof(line), "%s{\"address\":\"%s\",\"timeout\":%ld,\"uptime\":%ld}",
+			 s == TAILQ_FIRST(&m->sources) ? "" : ",", inet_addr2str(&s->addr, a, sizeof(a)),
+			 remaining(s->expires, t), (long)(t - s->created));
 		if (ipc_send(sd, line, strlen(line)) < 0)
 			return -1;
 	}
@@ -1540,7 +1555,7 @@ static int show_querier(int sd, struct proxy_iface *pif, int family, time_t t, e
 
 	/* the timeout only exists while another querier is elected */
 	if (!q->me && !is_anyaddr(&q->other))
-		snprintf(tmo, sizeof(tmo), "%ld", q->expires > t ? (long)(q->expires - t) : 0L);
+		snprintf(tmo, sizeof(tmo), "%ld", remaining(q->expires, t));
 	else
 		strlcpy(tmo, mode == SHOW_JSON ? "null" : "None", sizeof(tmo));
 

@@ -53,6 +53,14 @@ echo "--------------------------------------------------------------------------
 ../src/smcroutectl -pdu "/tmp/$NM/sock" show members | tee "/tmp/$NM/members"
 echo "-----------------------------------------------------------------------------------"
 
+if command -v jq >/dev/null; then
+    print "Verifying uptime and last reporter in JSON ..."
+    ../src/smcroutectl -j -u "/tmp/$NM/sock" show members | tee "/tmp/$NM/members.json"
+    jq -e 'any(.members.groups[]; .group == "225.1.2.5" and .mode == "exclude" and .timeout > 0
+               and .uptime >= 0 and ."last-reporter" == "20.0.0.10" and .sources == [])' \
+        "/tmp/$NM/members.json" || FAIL "show members JSON"
+fi
+
 print "Starting collectors on downstream host ..."
 for group in 225.1.2.3 225.1.2.4 225.1.2.5 ff2e::42; do
     sniff eth0 $group "$DOWN"
