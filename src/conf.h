@@ -8,10 +8,12 @@
 #define MROUTE  2
 #define PHYINT  3
 #define INCLUDE 4
+#define MFILTER 5
 
 struct conf {
 	const char   *file;
 	size_t        lineno;
+	int           depth;		/* of include */
 };
 
 extern int conf_vrfy;

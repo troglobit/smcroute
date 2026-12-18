@@ -28,11 +28,8 @@ emitter a1 10
 show_mroute
 
 # Sanity check, the route from the conf file should work
-collect a2 -c3 'dst 225.1.2.3'
-sleep 3
-lines1=$(tshark -r "/tmp/$NM/pcap" 2>/dev/null | grep 225.1.2.3 | tee "/tmp/$NM/result" | wc -l)
-# shellcheck disable=SC2086
-[ $lines1 -lt 3 ] && FAIL
+print "Waiting for 225.1.2.3 on a2 ..."
+mreceive -S -I a2 -g 225.1.2.3 -c 3 -w 5 || FAIL
 
 # Add (*,G) routes for 225.1.2.1 .. 225.1.2.7, overlapping with previous 225.1.2.3
 print "Adding *,225.1.2.3/29 ASM routes ..."
@@ -40,15 +37,9 @@ print "Adding *,225.1.2.3/29 ASM routes ..."
 show_mroute
 
 # Check for a sample of the added routes
-collect a2 -c6 'dst 225.1.2.6 or dst 225.1.2.3'
-sleep 3
-
-print "Analyzing ..."
-lines1=$(tshark -r "/tmp/$NM/pcap" 2>/dev/null | grep 225.1.2.3 | tee    "/tmp/$NM/result" | wc -l)
-lines2=$(tshark -r "/tmp/$NM/pcap" 2>/dev/null | grep 225.1.2.6 | tee -a "/tmp/$NM/result" | wc -l)
-cat "/tmp/$NM/result"
-# shellcheck disable=SC2086 disable=SC2166
-[ $lines1 -lt 3 -o $lines2 -lt 3 ] && FAIL
+print "Waiting for 225.1.2.3 and 225.1.2.6 on a2 ..."
+mreceive -S -I a2 -g 225.1.2.3 -c 3 -w 5 || FAIL
+mreceive -S -I a2 -g 225.1.2.6 -c 3 -w 5 || FAIL
 
 # When removing (*,G) routes, the (S,G) route from the conf file should remain
 print "Removing *,225.1.2.3/29 ASM routes ..."
@@ -56,15 +47,7 @@ print "Removing *,225.1.2.3/29 ASM routes ..."
 show_mroute
 
 # Check for same sample, now we should no longer see 225.1.2.6, only 225.1.2.3
-collect a2 -c3 'dst 225.1.2.6 or dst 225.1.2.3'
-sleep 3
-
-print "Analyzing ..."
-lines1=$(tshark -r "/tmp/$NM/pcap" 2>/dev/null | grep 225.1.2.3 | tee    "/tmp/$NM/result" | wc -l)
-lines2=$(tshark -r "/tmp/$NM/pcap" 2>/dev/null | grep 225.1.2.6 | tee -a "/tmp/$NM/result" | wc -l)
-cat "/tmp/$NM/result"
-echo " => $lines1 for group 225.1.2.3 from R1, expected > 1"
-echo " => $lines2 for group 225.1.2.6 from R2, expected = 0"
-# shellcheck disable=SC2086 disable=SC2166
-[ $lines1 -gt 1 -a $lines2 -eq 0 ] && OK
-FAIL
+print "Waiting for 225.1.2.3 on a2, and for nothing to 225.1.2.6 ..."
+mreceive -S -I a2 -g 225.1.2.3 -c 2 -w 5 || FAIL
+mreceive -S -I a2 -g 225.1.2.6 -w 3      && FAIL
+OK

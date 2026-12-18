@@ -7,7 +7,6 @@
 
 # shellcheck source=/dev/null
 . "$(dirname "$0")/lib.sh"
-check_dep python3
 
 LAN1=/tmp/$NM/lan1
 LAN2=/tmp/$NM/lan2
@@ -32,53 +31,35 @@ phyint $IF2 enable downstream
 EOF
 cat "/tmp/$NM/conf"
 
-count()
-{
-    tshark -r "$1" -Y "$2" 2>/dev/null | grep -c .
-}
-
 print "Starting control traffic collectors ..."
-C1=$(capture "$LAN1" "/tmp/$NM/lan1.pcap" "igmp or ip6")
-C2=$(capture "$LAN2" "/tmp/$NM/lan2.pcap" "igmp or ip6")
+C1=$(capture "$LAN1" "/tmp/$NM/lan1.ctrl")
+C2=$(capture "$LAN2" "/tmp/$NM/lan2.ctrl")
 sleep 1
 
 print "Starting smcrouted ..."
 ../src/smcrouted -f "/tmp/$NM/conf" -n -N -P "/tmp/$NM/pid" -l debug -u "/tmp/$NM/sock" &
 sleep 5
 kill $C1 $C2
-sleep 1
 
 print "Sending an IGMPv2 general query from the host on $IF1 ..."
-nsenter --net="$LAN1" -- python3 -c '
-import socket, struct
-s = socket.socket(socket.AF_INET, socket.SOCK_RAW, socket.IPPROTO_IGMP)
-s.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 1)
-s.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_IF, socket.inet_aton("20.0.0.10"))
-s.setsockopt(socket.IPPROTO_IP, socket.IP_OPTIONS, bytes([148, 4, 0, 0]))
-pkt = bytes([0x11, 100, 0, 0, 0, 0, 0, 0])
-csum = sum(struct.unpack("!4H", pkt))
-csum = (csum >> 16) + (csum & 0xffff)
-pkt = pkt[:2] + struct.pack("!H", ~csum & 0xffff) + pkt[4:]
-s.sendto(pkt, ("224.0.0.1", 0))
-'
+nsenter --net="$LAN1" -- mprobe -I eth0 -V 2 query
 sleep 1
 
 print "Verifying the host is now querier on $IF1 ..."
 ../src/smcroutectl -u "/tmp/$NM/sock" -d show members | tee "/tmp/$NM/members"
 ../src/smcroutectl -u "/tmp/$NM/sock" show querier | tee "/tmp/$NM/querier"
-C1=$(capture "$LAN1" "/tmp/$NM/lan1-after.pcap" "igmp or ip6")
+C1=$(capture "$LAN1" "/tmp/$NM/lan1-after.ctrl")
 sleep 5
 kill $C1
-sleep 1
 
 print "Analyzing ..."
-tshark -r "/tmp/$NM/lan1.pcap" 2>/dev/null
-q1=$(count "/tmp/$NM/lan1.pcap" 'igmp.type == 0x11 && ip.src == 0.0.0.0')
-noopt=$(count "/tmp/$NM/lan1.pcap" "igmp.type == 0x11 && ip.src == 0.0.0.0 && ip.hdr_len == 20")
-q2=$(count "/tmp/$NM/lan2.pcap" 'igmp.type == 0x11 && ip.src == 0.0.0.0')
-m1=$(count "/tmp/$NM/lan1.pcap" 'icmpv6.type == 130 && ipv6.src == ::')
-m2=$(count "/tmp/$NM/lan2.pcap" 'icmpv6.type == 130 && ipv6.src != ::')
-after=$(count "/tmp/$NM/lan1-after.pcap" 'igmp.type == 0x11 && ip.src == 0.0.0.0')
+cat "/tmp/$NM/lan1.ctrl"
+q1=$(grep -c " 0.0.0.0 > .* IGMP v3 query, general" "/tmp/$NM/lan1.ctrl")
+noopt=$(grep -c " 0.0.0.0 > .* IGMP v3 query, general.*, no router alert" "/tmp/$NM/lan1.ctrl")
+q2=$(grep -c " 0.0.0.0 > .* IGMP v3 query, general" "/tmp/$NM/lan2.ctrl")
+m1=$(grep -c " :: > .* MLD v2 query, general" "/tmp/$NM/lan1.ctrl")
+m2=$(grep -c " fe80:.* > .* MLD v2 query, general" "/tmp/$NM/lan2.ctrl")
+after=$(grep -c " 0.0.0.0 > .* IGMP v[0-9] query" "/tmp/$NM/lan1-after.ctrl")
 host=$(grep -c "^$IF1 .*downstream *20.0.0.10" "/tmp/$NM/members")
 querier=$(grep -c "^$IF1 *IGMP *proxy *20.0.0.10 " "/tmp/$NM/querier")
 echo " => $q1 IGMP queries from 0.0.0.0 on $IF1 (proxy-querier), expected >= 2"

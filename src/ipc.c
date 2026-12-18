@@ -22,6 +22,7 @@
  */
 
 #include <errno.h>
+#include <grp.h>
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -29,6 +30,7 @@
 #include <netinet/in.h>
 #include <sys/types.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/un.h>
 
 #include "ipc.h"
@@ -48,6 +50,9 @@ static int ipc_socket = -1;
  * smcroutectl add in1 source group out1 out2 .. out32
  */
 #define CMD_MAX_WORDS (MAXVIFS + 3)
+
+/* For reading from and writing to a client, in seconds */
+#define IPC_TIMEOUT 1
 
 
 /* Receive command from the smcroutectl */
@@ -72,14 +77,17 @@ static void ipc_read(int sd)
 		ssize_t rc;
 
 		rc = ipc_receive(sd, buf + pos, sizeof(buf) - pos - 1, first_call);
-		first_call = 0;
 		if (rc <= 0) {
-			if (errno == EAGAIN)     /* no more data from client */
+			if (errno == EAGAIN) {   /* no more data from client */
+				if (first_call)
+					smclog(LOG_WARNING, "Timeout waiting for IPC message from client.");
 				return;
+			}
 			if (errno != ECONNRESET) /* Skip logging client disconnects */
 				smclog(LOG_WARNING, "Failed receiving IPC message from client: %s", strerror(errno));
 			return;
 		}
+		first_call = 0;
 
 		pos += rc;
 		if (pos > (int)sizeof(buf) - 1) {
@@ -126,6 +134,7 @@ static void ipc_read(int sd)
 
 static void ipc_accept(int sd, void *arg)
 {
+	struct timeval tv = { IPC_TIMEOUT, 0 };
 	socklen_t socklen = 0;
 	int client;
 
@@ -134,23 +143,45 @@ static void ipc_accept(int sd, void *arg)
 	if (client < 0)
 		return;
 
+	if (setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv)) ||
+	    setsockopt(client, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv)))
+		smclog(LOG_WARNING, "Failed setting IPC client timeout: %s", strerror(errno));
+
 	ipc_read(client);
 	close(client);
+}
+
+static gid_t ipc_group(gid_t gid)
+{
+#ifdef IPC_GROUP
+	struct group *gr = getgrnam(IPC_GROUP);
+
+	if (gr)
+		return gr->gr_gid;
+
+	smclog(LOG_WARNING, "Group %s not found, using GID %d for IPC socket", IPC_GROUP, gid);
+#endif
+	return gid;
 }
 
 /**
  * ipc_init - Initialise an IPC server socket
  * @path: Path to UNIX domain socket
+ * @uid:  Owner of the socket
+ * @gid:  Group of the socket, unless built --with-group=NAME
+ *
+ * The socket is created with mode 0660.
  *
  * Returns:
  * The socket descriptor, or -1 on error with @errno set.
  */
-int ipc_init(char *path)
+int ipc_init(char *path, uid_t uid, gid_t gid)
 {
 	socklen_t len;
-	int sd;
+	mode_t mask;
+	int sd, rc;
 
-	if (strlen(RUNSTATEDIR) + strlen(ident) + 11 >= sizeof(sun.sun_path)) {
+	if (strlen(path) >= sizeof(sun.sun_path)) {
 		smclog(LOG_ERR, "Too long socket path, max %zd chars", sizeof(sun.sun_path));
 		return -1;
 	}
@@ -171,11 +202,19 @@ int ipc_init(char *path)
 	smclog(LOG_DEBUG, "Binding IPC socket to %s", sun.sun_path);
 
 	len = offsetof(struct sockaddr_un, sun_path) + strlen(sun.sun_path);
-	if (bind(sd, (struct sockaddr *)&sun, len) < 0 || listen(sd, 1)) {
+	mask = umask(0117);
+	rc = bind(sd, (struct sockaddr *)&sun, len);
+	umask(mask);
+	if (rc < 0 || listen(sd, 1)) {
 		smclog(LOG_WARNING, "Failed binding IPC socket, client disabled: %s", strerror(errno));
 		socket_close(sd);
 		return -1;
 	}
+
+	gid = ipc_group(gid);
+	if (chown(sun.sun_path, uid, gid))
+		smclog(LOG_WARNING, "Failed setting owner %d:%d on %s: %s", uid, gid,
+		       sun.sun_path, strerror(errno));
 	ipc_socket = sd;
 
 	return sd;
@@ -204,8 +243,11 @@ void ipc_exit(void)
  */
 int ipc_send(int sd, const char *buf, size_t len)
 {
-	if (write(sd, buf, len) != (ssize_t)len)
+	if (write(sd, buf, len) != (ssize_t)len) {
+		/* the rest of a reply fails at once, without the timeout */
+		shutdown(sd, SHUT_RDWR);
 		return -1;
+	}
 
 	return len;
 }
@@ -258,6 +300,11 @@ int ipc_parse(const char *buf, size_t sz, void* msg_buf)
 	if (sz >= sizeof(struct ipc_msg)) {
 		memcpy(msg_buf, buf, sizeof(struct ipc_msg));
 		msg = (struct ipc_msg*)msg_buf;
+
+		if (msg->len < sizeof(struct ipc_msg)) {
+			errno = EBADMSG;
+			return 1;
+		}
 
 		/* enough bytes to extract just one message? */
 		if (sz >= msg->len) {

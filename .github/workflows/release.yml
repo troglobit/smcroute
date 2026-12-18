@@ -16,24 +16,28 @@ jobs:
         run: |
           sudo modprobe ip_gre
           sudo apt-get -y update
-          sudo apt-get -y install pkg-config libsystemd-dev libcap-dev tshark iptables valgrind
+          sudo apt-get -y install pkg-config libsystemd-dev libcap-dev jq iptables valgrind socat
+      - name: Install mtools
+        run: |
+          git clone --depth 1 -b v3.3 https://github.com/troglobit/mtools /tmp/mtools
+          make -C /tmp/mtools
+          sudo make -C /tmp/mtools install prefix=/usr
       - name: Creating Makefiles ...
         run: |
           ./autogen.sh
-          ./configure --prefix= --enable-mrdisc --enable-test
+          ./configure --prefix=
       - name: Enable unprivileged userns (unshare)
         run: |
           sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0
       - name: Build release ...
         run: |
-          make release || (cat test/test-suite.log; false)
-          ls -lF ../
+          make distcheck || (find . -name test-suite.log -exec cat {} +; false)
           mkdir -p artifacts/
-          mv ../*.tar.* artifacts/
+          mv *.tar.* artifacts/
+          ls -lF artifacts/
       - name: Extract ChangeLog entry ...
         run: |
-          awk '/-----*/{if (x == 1) exit; x=1;next}x' ChangeLog.md \
-              |head -n -1 > release.md
+          ./doc/mkrel.sh < ChangeLog.md > release.md
           cat release.md
       - uses: ncipollo/release-action@v1
         with:

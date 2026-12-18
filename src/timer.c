@@ -161,7 +161,7 @@ static void run(int sd, void *arg)
 	start(&now);
 }
 
-/* write to pipe to create an event for select() on SIGALRM */
+/* write to pipe to create an event for poll() on SIGALRM */
 static void handler(int signo)
 {
 	int save_errno = errno;

@@ -81,6 +81,7 @@ void inet_anyaddr(sa_family_t family, inet_addr_t *addr)
 		return;
 	}
 #endif
+	(void)family;
 
 	sin->sin_family = AF_INET;
 #ifdef HAVE_SOCKADDR_IN_SIN_LEN

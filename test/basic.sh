@@ -39,7 +39,10 @@ cat /proc/net/mcfilter
 echo "-----------------------------------------------------------------------------------"
 ../src/smcroutectl -pu "/tmp/$NM/sock" show groups
 
-collect a2 -c12 'dst 225.3.2.1 or dst 225.1.2.3 or dst 225.1.2.4 or 225.1.2.5'
+print "Starting collectors on a2 ..."
+for group in 225.3.2.1 225.1.2.3 225.1.2.4 225.1.2.5; do
+    sniff a2 $group
+done
 
 print "Adding IPC routes ..."
 ../src/smcroutectl -u "/tmp/$NM/sock" add a1 225.1.2.4 a2
@@ -47,18 +50,17 @@ print "Adding IPC routes ..."
 show_mroute
 
 print "Starting emitter ..."
-ping -c 3 -W 1 -I a1 -t 2 225.3.2.1 >/dev/null
-ping -c 3 -W 1 -I a1 -t 2 225.1.2.3 >/dev/null
-ping -c 3 -W 1 -I a1 -t 2 225.1.2.4 >/dev/null
-ping -c 3 -W 1 -I a1 -t 2 225.1.2.5 >/dev/null
+msend -q -c 3 -I a1 -t 2 -g 225.3.2.1
+msend -q -c 3 -I a1 -t 2 -g 225.1.2.3
+msend -q -c 3 -I a1 -t 2 -g 225.1.2.4
+msend -q -c 3 -I a1 -t 2 -g 225.1.2.5
 show_mroute
 
 print "Analyzing ..."
-lines1=$(tshark -r "/tmp/$NM/pcap" 2>/dev/null | grep 225.1.2.3 | tee    "/tmp/$NM/result" | wc -l)
-lines2=$(tshark -r "/tmp/$NM/pcap" 2>/dev/null | grep 225.3.2.1 | tee -a "/tmp/$NM/result" | wc -l)
-lines3=$(tshark -r "/tmp/$NM/pcap" 2>/dev/null | grep 225.1.2.4 | tee -a "/tmp/$NM/result" | wc -l)
-lines4=$(tshark -r "/tmp/$NM/pcap" 2>/dev/null | grep 225.1.2.5 | tee -a "/tmp/$NM/result" | wc -l)
-cat "/tmp/$NM/result"
+lines1=$(heard a2 225.1.2.3)
+lines2=$(heard a2 225.3.2.1)
+lines3=$(heard a2 225.1.2.4)
+lines4=$(heard a2 225.1.2.5)
 echo " => $lines1 for 225.1.2.3, expected => 2"
 echo " => $lines2 for 225.3.2.1, expected => 3"
 echo " => $lines3 for 225.1.2.4, expected => 2"

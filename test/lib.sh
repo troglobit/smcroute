@@ -63,23 +63,56 @@ emitter()
 {
     print "Starting emitter(s) on $1 ..."
     for i in $(seq 1 $2); do
-	ping -I $1 -W 1 -t 3 225.1.2.$i >/dev/null &
+	msend -q -I $1 -t 3 -g 225.1.2.$i &
 	echo $! >> "/tmp/$NM/PIDs"
     done
 }
 
-collect()
+# Count the packets to GROUP on IFNAME, without joining the group, until
+# the test ends.  NETNS is the network namespace of IFNAME, when it is
+# not ours.  See sniffed() and heard() for the result.
+#   sniff IFNAME GROUP [NETNS]
+sniff()
 {
-    print "Starting collector on $1 ..."
-    tshark -w "/tmp/$NM/pcap" -lni "$@" 2>/dev/null &
+    file="/tmp/$NM/sniff-$(basename "${3:-host}")-$1-$2"
+
+    if [ -n "$3" ]; then
+	nsenter --net="$3" -- mreceive -S -I "$1" -g "$2" > "$file" 2>&1 &
+    else
+	mreceive -S -I "$1" -g "$2" > "$file" 2>&1 &
+    fi
     echo $! >> "/tmp/$NM/PIDs"
-    sleep 2
+
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+	grep -q "^Now receiving" "$file" && return
+	sleep 0.1
+    done
+    FAIL "Cannot sniff $2 on $1: $(cat "$file")"
 }
 
-# Capture FILTER on eth0 in NETNS to PCAP until killed, prints the PID
+# The packets sniff() has seen so far, one line each, with TTL and sender
+#   sniffed IFNAME GROUP [NETNS]
+sniffed()
+{
+    # the last packet may still be on its way to the sniffer
+    sleep 0.2
+    grep "^Receive msg" "/tmp/$NM/sniff-$(basename "${3:-host}")-$1-$2"
+}
+
+# Number of packets sniff() has seen so far
+#   heard IFNAME GROUP [NETNS]
+heard()
+{
+    sniffed "$@" | wc -l
+}
+
+# Print the IGMP, MLD and mrdisc messages on eth0 in NETNS to FILE, one
+# line each, until killed.  Prints the PID.
+#   capture NETNS FILE [-4 | -6]
 capture()
 {
-    nsenter --net="$1" -- tshark -lni eth0 -w "$2" "$3" >/dev/null 2>&1 &
+    # shellcheck disable=SC2086
+    nsenter --net="$1" -- mprobe -I eth0 $3 listen > "$2" 2>&1 &
     echo $! | tee -a "/tmp/$NM/PIDs"
 }
 

@@ -6,7 +6,6 @@
 
 # shellcheck source=/dev/null
 . "$(dirname "$0")/lib.sh"
-check_dep mreceive
 
 DOWN=/tmp/$NM/lan
 DIF=$(basename "$DOWN")
@@ -27,7 +26,7 @@ EOF
 cat "/tmp/$NM/conf"
 
 print "Starting control traffic collector on downstream host ..."
-CTRL=$(capture "$DOWN" "/tmp/$NM/ctrl.pcap" igmp)
+CTRL=$(capture "$DOWN" "/tmp/$NM/ctrl" -4)
 sleep 1
 
 print "Starting smcrouted ..."
@@ -45,18 +44,19 @@ for _ in 1 2 3 4 5 6 7 8; do
     sleep 1
 done
 kill $CTRL
-sleep 1
 cat "/tmp/$NM/log"
 
 print "Analyzing ..."
-# Epoch time of all frames matching a display filter
+cat "/tmp/$NM/ctrl"
+
+# Time, in seconds, of all messages matching a pattern
 frames()
 {
-    tshark -n -r "/tmp/$NM/ctrl.pcap" -Y "$1" -T fields -e frame.time_epoch 2>/dev/null
+    grep "$1" "/tmp/$NM/ctrl" | awk '{ print $1 }'
 }
 
-leave=$(frames "igmp.type == 0x22 && igmp.record_type == 3" | head -1)
-queries=$(frames "igmp.type == 0x11 && ip.dst == $GROUP")
+leave=$(frames "IGMP v3 leave $GROUP," | head -1)
+queries=$(frames "> $GROUP  *IGMP v3 query, group $GROUP,")
 echo " => leave at $leave, group-specific queries at:"
 echo "$queries"
 [ -n "$leave" ] || FAIL "No leave seen"

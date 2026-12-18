@@ -51,11 +51,13 @@
  * Receives IGMP packets and upcall messages from the kernel.
  */
 static int sd4 = -1;
+#ifdef HAVE_IPV6_MULTICAST_HOST
 /*
  * Raw ICMPv6 socket used as interface for the IPv6 mrouted API.
  * Receives MLD packets and upcall messages from the kenrel.
  */
 static int sd6 = -1;
+#endif
 
 /* Router Alert for queries, RFC 3376 §4.1.3 and RFC 3810 §5 */
 static const uint8_t ra4[4] = { IPOPT_RA, 4, 0, 0 };
@@ -79,10 +81,12 @@ static struct {
 	struct iface *iface;
 } vif_list[MAX_MC_VIFS];
 
+#ifdef HAVE_IPV6_MULTICAST_HOST
 /* IPv6 internal virtual interfaces (VIF) descriptor vector */
 static struct mif {
 	struct iface *iface;
 } mif_list[MAX_MC_VIFS];
+#endif
 
 
 /*
@@ -319,6 +323,7 @@ int kern_proxy_queries(void)
 	return sdp != -1;
 }
 
+#ifdef HAVE_IPV6_MULTICAST_HOST
 /* ICMPv6 checksum with the pseudo-header, RFC 8200 §8.1 */
 static uint16_t icmp6_cksum(const struct ip6_hdr *ip6, const void *buf, size_t len)
 {
@@ -335,6 +340,7 @@ static uint16_t icmp6_cksum(const struct ip6_hdr *ip6, const void *buf, size_t l
 
 	return ~sum;
 }
+#endif
 
 /* Queries from 0.0.0.0 and ::, Linux fills in the address on raw IP sockets */
 static int send_raw(struct iface *iface, inet_addr_t *dst, const void *buf, size_t len)
@@ -490,7 +496,7 @@ int kern_mroute_init(int table_id, void (*cb)(int, void *), void *arg)
 #if defined(__linux__) && defined(ENABLE_PROXY)
 	/* send only, protocol 0 receives nothing, needs CAP_NET_RAW before dropping root */
 	if (sdp < 0) {
-		sdp = socket(AF_PACKET, SOCK_DGRAM, 0);
+		sdp = socket(AF_PACKET, SOCK_DGRAM | SOCK_CLOEXEC, 0);
 		if (sdp < 0)
 			smclog(LOG_WARNING, "Failed creating packet socket, no proxy queries: %s", strerror(errno));
 	}
@@ -775,6 +781,7 @@ int kern_mroute6_init(int table_id, void (*cb)(int, void *), void *arg)
 	ICMP6_FILTER_SETPASS(MLD_LISTENER_REPORT, &filt);
 	ICMP6_FILTER_SETPASS(MLD_LISTENER_REDUCTION, &filt);
 	ICMP6_FILTER_SETPASS(MLDV2_LISTENER_REPORT, &filt);
+	ICMP6_FILTER_SETPASS(MRD_ICMP6 + SOLICIT, &filt);
 	if (setsockopt(sd6, IPPROTO_ICMPV6, ICMP6_FILTER, &filt, sizeof(filt)))
 		smclog(LOG_WARNING, "Failed setting ICMPv6 filter: %s", strerror(errno));
 

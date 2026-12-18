@@ -6,7 +6,6 @@
 
 # shellcheck source=/dev/null
 . "$(dirname "$0")/lib.sh"
-check_dep mreceive
 
 UP=/tmp/$NM/wan
 DOWN=/tmp/$NM/lan
@@ -32,7 +31,7 @@ EOF
 cat "/tmp/$NM/conf"
 
 print "Starting control traffic collector on downstream host ..."
-CTRL=$(capture "$DOWN" "/tmp/$NM/ctrl.pcap" "igmp or ip6")
+CTRL=$(capture "$DOWN" "/tmp/$NM/ctrl")
 sleep 1
 
 print "Starting smcrouted ..."
@@ -45,31 +44,24 @@ echo $! >> "/tmp/$NM/PIDs"
 sleep 1
 
 print "Verifying forwarding while member ..."
-nsenter --net="$DOWN" -- tshark -c 3 -lni eth0 -w "/tmp/$NM/join.pcap" 'dst 225.1.2.3' 2>/dev/null &
-echo $! >> "/tmp/$NM/PIDs"
-sleep 1
-nsenter --net="$UP" -- ping -c 3 -W 1 -I eth0 -t 3 225.1.2.3 >/dev/null
+sniff eth0 225.1.2.3 "$DOWN"
+nsenter --net="$UP" -- msend -q -c 3 -I eth0 -t 3 -g 225.1.2.3
+joined=$(heard eth0 225.1.2.3 "$DOWN")
 
 print "Waiting for the host to leave and the group to time out ..."
 sleep 6
 show_mroute
 
 print "Verifying forwarding stopped ..."
-nsenter --net="$DOWN" -- timeout 6 tshark -c 3 -lni eth0 -w "/tmp/$NM/leave.pcap" 'dst 225.1.2.3' 2>/dev/null &
-echo $! >> "/tmp/$NM/PIDs"
-sleep 1
-nsenter --net="$UP" -- ping -c 3 -W 1 -I eth0 -t 3 225.1.2.3 >/dev/null
-sleep 2
+nsenter --net="$UP" -- msend -q -c 3 -I eth0 -t 3 -g 225.1.2.3
+left=$(($(heard eth0 225.1.2.3 "$DOWN") - joined))
 kill $CTRL
-sleep 1
 
 print "Analyzing ..."
-tshark -r "/tmp/$NM/ctrl.pcap" 2>/dev/null | tee "/tmp/$NM/ctrl"
-general=$(grep -c "Membership Query, general" "/tmp/$NM/ctrl")
-specific=$(grep -c "Membership Query, specific for group 225.1.2.3" "/tmp/$NM/ctrl")
-mld=$(grep -c "Multicast Listener Query" "/tmp/$NM/ctrl")
-joined=$(tshark -r "/tmp/$NM/join.pcap" 2>/dev/null | grep -c ICMP)
-left=$(tshark -r "/tmp/$NM/leave.pcap" 2>/dev/null | grep -c ICMP)
+cat "/tmp/$NM/ctrl"
+general=$(grep -c "IGMP v3 query, general" "/tmp/$NM/ctrl")
+specific=$(grep -c "IGMP v3 query, group 225.1.2.3" "/tmp/$NM/ctrl")
+mld=$(grep -c "MLD v2 query, general" "/tmp/$NM/ctrl")
 echo " => $general IGMP general queries, expected >= 1"
 echo " => $mld MLD general queries, expected >= 1"
 echo " => $specific group-specific queries for 225.1.2.3, expected >= 1"

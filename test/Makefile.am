@@ -1,8 +1,10 @@
-EXTRA_DIST         = adv.sh basic.sh batch.sh bridge.sh contin.sh dyn.sh expire.sh gre.sh ipv6.sh
-EXTRA_DIST        += include.sh isolated.sh join.sh joinlen.sh json.sh lib.sh
-EXTRA_DIST        += leave.sh lost.sh multi.sh mem.sh mrcache.sh mrdisc.sh overlap.sh pending.sh
-EXTRA_DIST        += poison.sh proxy.sh proxyq.sh querier.sh reload.sh reload6.sh timers.sh topo.sh upstream.sh vlan.sh vrfy.sh wrongvif.sh
+EXTRA_DIST         = adv.sh basic.sh batch.sh bridge.sh busy.sh contin.sh deps.sh drop.sh dyn.sh expire.sh filter.sh freebsd.sh gre.sh ipv6.sh
+EXTRA_DIST        += include.sh ipc.sh isolated.sh join.sh joinlen.sh json.sh lib.sh
+EXTRA_DIST        += leave.sh limit.sh lost.sh multi.sh mem.sh mrcache.sh mrdisc.sh overlap.sh pending.sh
+EXTRA_DIST        += poison.sh proxy.sh proxy4.sh protocol.sh proxyq.sh querier.sh reload.sh reload6.sh rundir.sh script.sh timers.sh topo.sh upstream.sh vlan.sh vrfy.sh wrongvif.sh
 CLEANFILES         = *~ *.trs *.log
+check_SCRIPTS      = check-deps
+check_PROGRAMS     = mrthold
 TEST_EXTENSIONS    = .sh
 TESTS_ENVIRONMENT  = unshare -mrun --map-auto
 if USE_PROXY
@@ -10,43 +12,62 @@ PROXY              = 1
 endif
 AM_TESTS_ENVIRONMENT = PROXY=$(PROXY); export PROXY;
 
-TESTS              = expire.sh
-TESTS             += adv.sh
+TESTS              = adv.sh
 TESTS             += basic.sh
-TESTS             += batch.sh
 TESTS             += bridge.sh
 TESTS             += contin.sh
-TESTS             += dyn.sh
+TESTS             += drop.sh
 TESTS             += gre.sh
-TESTS             += include.sh
-TESTS             += ipv6.sh
+TESTS             += ipc.sh
 TESTS             += isolated.sh
-TESTS             += join.sh
-TESTS             += joinlen.sh
 TESTS             += json.sh
-TESTS             += leave.sh
 TESTS             += lost.sh
 TESTS             += mem.sh
-TESTS             += mrcache.sh
-if USE_MRDISC
-TESTS             += mrdisc.sh
-endif
 TESTS             += multi.sh
 TESTS             += overlap.sh
 TESTS             += pending.sh
-TESTS             += poison.sh
-if USE_PROXY
-TESTS             += proxy.sh
-TESTS             += proxyq.sh
-TESTS             += querier.sh
-endif
 TESTS             += reload.sh
-TESTS             += reload6.sh
-if USE_PROXY
-TESTS             += timers.sh
-TESTS             += topo.sh
-TESTS             += upstream.sh
-endif
+TESTS             += rundir.sh
+TESTS             += script.sh
 TESTS             += vlan.sh
 TESTS             += vrfy.sh
 TESTS             += wrongvif.sh
+
+# These verify IPv6 as well as IPv4
+if USE_IPV6
+TESTS             += batch.sh
+TESTS             += busy.sh
+TESTS             += dyn.sh
+TESTS             += expire.sh
+TESTS             += include.sh
+TESTS             += ipv6.sh
+TESTS             += join.sh
+TESTS             += joinlen.sh
+TESTS             += mrcache.sh
+TESTS             += poison.sh
+TESTS             += reload6.sh
+if USE_MRDISC
+TESTS             += mrdisc.sh
+endif
+endif
+
+if USE_PROXY
+TESTS             += leave.sh
+TESTS             += limit.sh
+TESTS             += proxy4.sh
+TESTS             += topo.sh
+if USE_IPV6
+TESTS             += filter.sh
+TESTS             += proxy.sh
+TESTS             += protocol.sh
+TESTS             += proxyq.sh
+TESTS             += querier.sh
+TESTS             += timers.sh
+TESTS             += upstream.sh
+endif
+endif
+
+# Fail early, with a hint, if the tools the tests need are missing
+.PHONY: check-deps
+check-deps:
+	@$(srcdir)/deps.sh

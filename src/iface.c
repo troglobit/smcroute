@@ -48,6 +48,13 @@
 #include "util.h"
 
 static TAILQ_HEAD(iflist, iface) iface_list = TAILQ_HEAD_INITIALIZER(iface_list);
+
+const char *qconf_name[QC_NUM] = {
+	[QC_QUERY_INTERVAL]       = "query-interval",
+	[QC_RESPONSE_INTERVAL]    = "response-interval",
+	[QC_LAST_MEMBER_INTERVAL] = "last-member-interval",
+	[QC_ROBUSTNESS]           = "robustness",
+};
 extern int do_vifs;
 
 /*
@@ -264,6 +271,7 @@ static struct iface *find_by_vif(vifi_t vif)
 	return NULL;
 }
 
+#ifdef HAVE_IPV6_MULTICAST_HOST
 static struct iface *find_by_mif(mifi_t mif)
 {
 	struct iface *iface;
@@ -275,6 +283,7 @@ static struct iface *find_by_mif(mifi_t mif)
 
 	return NULL;
 }
+#endif
 
 /**
  * iface_find_by_inbound - Find iface by route's inbound VIF
@@ -315,6 +324,17 @@ int ifname_is_wildcard(const char *ifname)
 	return (ifname && ifname[0] && ifname[strlen(ifname) - 1] == '+');
 }
 
+/* Does @ifname match @pattern, an interface name or wildcard? */
+int ifname_match(const char *pattern, const char *ifname)
+{
+	size_t len = UINT_MAX;
+
+	if (ifname_is_wildcard(pattern))
+		len = strlen(pattern) - 1;
+
+	return !strncmp(pattern, ifname, len);
+}
+
 /**
  * iface_match_by_name - Find matching interfaces by name pattern
  * @ifname: Interface name pattern
@@ -330,18 +350,13 @@ int ifname_is_wildcard(const char *ifname)
  */
 struct iface *iface_match_by_name(const char *ifname, int reload, struct ifmatch *state)
 {
-	unsigned int match_len = UINT_MAX;
-
 	if (!ifname)
 		return NULL;
-
-	if (ifname_is_wildcard(ifname))
-		match_len = strlen(ifname) - 1;
 
 	while (state->iface != TAILQ_END(&iface_list)) {
 		struct iface *iface = state->iface;
 
-		if (!strncmp(ifname, iface->ifname, match_len)) {
+		if (ifname_match(ifname, iface->ifname)) {
 			if (reload || !iface->unused) {
 				state->iface = TAILQ_NEXT(iface, link);
 				state->match_count++;
@@ -410,6 +425,7 @@ vifi_t iface_get_vif(int af_family, struct iface *iface)
 	if (af_family == AF_INET6)
 		return iface->mif;
 #endif
+	(void)af_family;
 	return iface->vif;
 }
 
@@ -470,6 +486,32 @@ mifi_t iface_match_mif_by_name(const char *ifname, struct ifmatch *state, struct
 	return NO_VIF;
 }
 
+/* The settings of one protocol on a phyint, null where the global one applies */
+static int qconf_show(int sd, const char *proto, const struct qconf *qc, int mrdisc)
+{
+	char buf[64], ver[12] = "null";
+	int mld = proto[0] == 'm';
+	int i;
+
+	if (qc->gen)
+		snprintf(ver, sizeof(ver), "%d", qc->gen - mld);
+	snprintf(buf, sizeof(buf), ",\"%s\":{\"enabled\":%s,\"mrdisc\":%s,\"version\":%s", proto,
+		 qc->off ? "false" : "true", mrdisc ? "true" : "false", ver);
+	if (ipc_send(sd, buf, strlen(buf)) < 0)
+		return -1;
+
+	for (i = 0; i < QC_NUM; i++) {
+		if (qc->val[i])
+			snprintf(buf, sizeof(buf), ",\"%s\":%d", qconf_name[i], qc->val[i]);
+		else
+			snprintf(buf, sizeof(buf), ",\"%s\":null", qconf_name[i]);
+		if (ipc_send(sd, buf, strlen(buf)) < 0)
+			return -1;
+	}
+
+	return ipc_send(sd, "}", 1);
+}
+
 /* Return all currently known interfaces */
 int iface_show(int sd, enum show_mode mode)
 {
@@ -486,17 +528,28 @@ int iface_show(int sd, enum show_mode mode)
 		iface = iface_iterator(1);
 		while (iface) {
 			char vif[12] = "null", mif[12] = "null";
+			const char *role = "null";
 
 			if (iface->vif < 65535)
 				snprintf(vif, sizeof(vif), "%d", iface->vif);
 			if (iface->mif < 65535)
 				snprintf(mif, sizeof(mif), "%d", iface->mif);
+			if (iface->proxy == PROXY_UPSTREAM)
+				role = "\"upstream\"";
+			else if (iface->proxy == PROXY_DOWNSTREAM)
+				role = "\"downstream\"";
 
 			snprintf(line, sizeof(line),
-				 "%s{\"index\":%d,\"name\":\"%s\",\"vif\":%s,\"mif\":%s}",
-				 first ? "" : ",", iface->ifindex,
-				 iface->ifname, vif, mif);
-			if (ipc_send(sd, line, strlen(line)) < 0)
+				 "%s{\"index\":%d,\"name\":\"%s\",\"vif\":%s,\"mif\":%s,"
+				 "\"ttl-threshold\":%d,\"mrdisc\":%s,\"role\":%s,"
+				 "\"proxy-querier\":%s",
+				 first ? "" : ",", iface->ifindex, iface->ifname, vif, mif,
+				 iface->threshold, iface->mrdisc ? "true" : "false", role,
+				 iface->proxy_querier ? "true" : "false");
+			if (ipc_send(sd, line, strlen(line)) < 0 ||
+			    qconf_show(sd, "igmp", &iface->qconf[0], iface->mrdisc & MRDISC_IGMP) < 0 ||
+			    qconf_show(sd, "mld", &iface->qconf[1], iface->mrdisc & MRDISC_MLD) < 0 ||
+			    ipc_send(sd, "}", 1) < 0)
 				return -1;
 			first = 0;
 			iface = iface_iterator(0);

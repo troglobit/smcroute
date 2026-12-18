@@ -1,15 +1,23 @@
 Module Tests
 ============
 
-The following tests verify fundamental functionality of SMCRoute when
-`configure --enable-test`.  Required tools to be installed and available
-in `$PATH`:
+The following tests verify fundamental functionality of SMCRoute.  They
+are built by default on Linux, use `configure --disable-test` to leave
+them out.  Required tools to be installed and available in `$PATH`:
 
+  - `unshare` and `nsenter` (util-linux package)
   - `ip` and `bridge` (iproute2 package, not the BusyBox variants)
-  - `iptables`, for the 1:1 NAT test
   - `ping`
-  - `tshark` (because `tcpdump -w foo.pcap` doesn't work in an unshare)
+  - `msend`, `mreceive` and `mprobe`, from [mtools][] v3.3 or later
+
+Without the following, the tests that use them are skipped:
+
+  - `jq`, for the JSON test
+  - `iptables`, for the 1:1 NAT test
   - `valgrind`, for the memleak test
+
+`make check` starts with `deps.sh`, which stops with a hint when a
+required tool is missing and lists the optional ones that are.
 
 > [!IMPORTANT]
 > One of the tests makes use of `iptables`, which may not work in an
@@ -35,23 +43,30 @@ To run the tests:
     ~$ sudo modprobe ip_gre      # if you have sudo capabilities
     ~$ cd src/smcroute
     ~/src/smcroute$ ./autogen.sh
-    ~/src/smcroute$ ./configure --enable-test --enable-mrdisc
+    ~/src/smcroute$ ./configure
     ~/src/smcroute$ make -j9
     ~/src/smcroute$ make check
+
+On FreeBSD there is only a smoke test, with mrdisc and one route between
+two VNET jails.  It runs as root, from the top directory:
+
+    ~/src/smcroute$ sudo sh test/freebsd.sh
 
 Each unit test is standalone.  To manually run select tests:
 
     ~/src/smcroute$ cd test/
     ~/src/smcroute/test$ unshare -mrun ./testname.sh
 
-The tools `ping` and `tshark` are used to create and listen to multicast
-streams "routed by" SMCRoute.
+The tools `msend` and `mreceive` are used to create and listen to
+multicast streams "routed by" SMCRoute, and `mprobe` to send and listen
+to IGMP, MLD and multicast router discovery messages.
 
 > [!NOTE]
 > These tests must be run in sequence, not in parallel, because they use
 > the same interface names *and*, most importantly, we may run on a
 > kernel w/o multicast policy routing support!
 
+[mtools]: https://github.com/troglobit/mtools
 [1]: https://github.com/libnet/nemesis
 [2]: https://github.com/troglobit/smcroute/actions/workflows/build.yml
 
@@ -126,7 +141,7 @@ Both bridge ports, `a1` and `a2`, are untagged members of each VLAN.
 
 Like the default bridge, but each endpoint is in an isolated network
 namespace.  This allows setting both IPv4 & IPv6 addresses on all
-interfaces and using ping6 as emitter instead of requiring [nemesis][1].
+interfaces and using `msend` as emitter instead of requiring [nemesis][1].
 
                             SMCRoute
                          .-- router --.
@@ -207,7 +222,7 @@ same range) is not affected.
 ### Basic Routing
 
 Verifies routing between two interfaces a1 and a2.  Multicast is
-injected on a1 and tcpdump verifies function on a2.
+injected on a1 and `mreceive` verifies function on a2.
 
 **Topology:** Basic
 
@@ -262,7 +277,7 @@ network namespace support, introduced in the new Isolated topology.
 
 The Isolated topology allows setting interface addresses, both IPv4 and
 IPv6 (!), regardless of the environment (and as long as the underlying
-Linux kernel supports it).  This means a standard tool like `ping` can
+Linux kernel supports it).  This means a standard tool like `msend` can
 be used to send multicast.  Lowering the barrier of entry to run tests.
 
 **Topology:** Isolated

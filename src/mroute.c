@@ -62,6 +62,7 @@ static TAILQ_HEAD(kl, mroute) kern_list = TAILQ_HEAD_INITIALIZER(kern_list);
 static int  mroute4_add_vif    (struct iface *iface);
 static int  mroute_dyn_add     (struct mroute *route);
 static int  mroute_resolve     (struct mroute *route);
+static int  mroute_move        (struct mroute *route);
 static int  is_match           (struct mroute *rule, struct mroute *cand);
 static int  is_exact_match     (struct mroute *rule, struct mroute *cand);
 static void mfc_prune_vif      (int family, int vif);
@@ -90,6 +91,7 @@ static void handle_nocache4(int sd, void *arg)
 
 	ip = (struct ip *)tmp;
 	if (ip->ip_p == IPPROTO_IGMP) {
+		mrdisc_recv(rx.ifindex, (uint8_t *)tmp, result);
 		igmp_recv(rx.ifindex, (uint8_t *)tmp, result);
 		return;
 	}
@@ -143,7 +145,7 @@ static void handle_nocache4(int sd, void *arg)
 		break;
 
 	case IGMPMSG_WRONGVIF:
-		if (mroute_resolve(&mroute) == 0) {
+		if (mroute_move(&mroute) == 0) {
 			smclog(LOG_NOTICE, "Moved (%s,%s) inbound to %s after WRONGVIF",
 			       origin, group, iface->ifname);
 			script_exec(&mroute);
@@ -181,25 +183,27 @@ static void cache_flush(void *arg)
  * routing socket to this program (only!).
  *
  * Returns:
- * POSIX OK(0) on success, non-zero on error with @errno set.
+ * POSIX OK(0) on success, the errno value on error.
  */
 static int mroute4_enable(int table_id)
 {
+	int err;
+
 	if (kern_mroute_init(table_id, handle_nocache4, NULL)) {
-		switch (errno) {
+		err = errno;
+		switch (err) {
 		case ENOPROTOOPT:
 			smclog(LOG_WARNING, "Kernel does not even support IGMP, skipping ...");
 			break;
 
 		case EPROTONOSUPPORT:
-			smclog(LOG_ERR, "Cannot set IPv4 multicast routing table id: %s", strerror(errno));
+			smclog(LOG_ERR, "Cannot set IPv4 multicast routing table id: %s", strerror(err));
 			smclog(LOG_ERR, "Make sure your kernel has CONFIG_IP_MROUTE_MULTIPLE_TABLES=y");
 			break;
 
 		case EADDRINUSE:
-			smclog(LOG_ERR, "IPv4 multicast routing API already in use: %s",
-			       strerror(errno));
-			smclog(LOG_ERR, "Is another multicast routing daemon (igmpproxy, mcpd, pimd) running?");
+			smclog(LOG_WARNING, "IPv4 multicast routing API already in use, skipping ...");
+			smclog(LOG_WARNING, "Is another multicast routing daemon (igmpproxy, mcpd, pimd) running?");
 			break;
 
 		case EOPNOTSUPP:
@@ -208,11 +212,11 @@ static int mroute4_enable(int table_id)
 
 		default:
 			smclog(LOG_ERR, "Failed initializing IPv4 multicast routing API: %s",
-			       strerror(errno));
+			       strerror(err));
 			break;
 		}
 
-		return 1;
+		return err;
 	}
 
 	return 0;
@@ -240,6 +244,15 @@ static void mroute4_disable(void)
 	}
 }
 
+/* Start or stop mrdisc on @iface as its phyint flag says */
+static int mrdisc_sync(struct iface *iface, int family)
+{
+	if (iface->mrdisc & (family == AF_INET6 ? MRDISC_MLD : MRDISC_IGMP))
+		return mrdisc_register(iface, family);
+
+	return mrdisc_deregister(iface, family);
+}
+
 /* Create a virtual interface from @iface so it can be used for IPv4 multicast routing. */
 static int mroute4_add_vif(struct iface *iface)
 {
@@ -252,7 +265,7 @@ static int mroute4_add_vif(struct iface *iface)
 
 		case EAGAIN:
 			smclog(LOG_DEBUG, "No IPv4 multicast socket");
-			return -1;
+			return 0;
 
 		case ENOMEM:
 			smclog(LOG_WARNING, "Not enough available VIFs to create %s", iface->ifname);
@@ -260,7 +273,7 @@ static int mroute4_add_vif(struct iface *iface)
 
 		case EEXIST:
 			smclog(LOG_DEBUG, "Interface %s already has VIF %d.", iface->ifname, iface->vif);
-			return 0;
+			return mrdisc_sync(iface, AF_INET);
 
 		default:
 			break;
@@ -270,19 +283,14 @@ static int mroute4_add_vif(struct iface *iface)
 		return -1;
 	}
 
-	if (iface->mrdisc)
-		return mrdisc_register(iface->ifname, iface->vif);
-
-	return mrdisc_deregister(iface->vif);
+	return mrdisc_sync(iface, AF_INET);
 }
 
 static int mroute4_del_vif(struct iface *iface)
 {
 	int rc = 0;
 
-	if (iface->mrdisc)
-		rc = mrdisc_deregister(iface->vif);
-
+	mrdisc_deregister(iface, AF_INET);
 	if (iface->vif == ALL_VIFS)
 		return 0;
 
@@ -725,6 +733,7 @@ static void handle_nocache6(int sd, void *arg)
 	 */
 	im6 = (struct mrt6msg *)tmp;
 	if (result > 0 && im6->im6_mbz != 0) {
+		mrdisc_recv6(rx.ifindex, (uint8_t *)tmp, result);
 		mld_recv(rx.ifindex, &rx.src, rx.hlim, (uint8_t *)tmp, result);
 		return;
 	}
@@ -776,7 +785,7 @@ static void handle_nocache6(int sd, void *arg)
 		break;
 
 	case MRT6MSG_WRONGMIF:
-		if (mroute_resolve(&mroute) == 0) {
+		if (mroute_move(&mroute) == 0) {
 			smclog(LOG_NOTICE, "Moved (%s,%s) inbound to %s after WRONGMIF",
 			       origin, group, iface->ifname);
 			script_exec(&mroute);
@@ -804,29 +813,31 @@ static void handle_nocache6(int sd, void *arg)
  * routing socket to this program (only!).
  *
  * Returns:
- * POSIX OK(0) on success, non-zero on error with @errno set.
+ * POSIX OK(0) on success, the errno value on error.
  */
 static int mroute6_enable(int table_id)
 {
 #ifndef HAVE_IPV6_MULTICAST_ROUTING
 	(void)table_id;
 #else
+	int err;
+
 	if (kern_mroute6_init(table_id, handle_nocache6, NULL)) {
-		switch (errno) {
+		err = errno;
+		switch (err) {
 		case ENOPROTOOPT:
 			smclog(LOG_WARNING, "Kernel does not even support IPv6 ICMP, skipping ...");
 			break;
 
 		case EPROTONOSUPPORT:
 			smclog(LOG_ERR, "Cannot set IPv6 multicast routing table id: %s",
-			       strerror(errno));
+			       strerror(err));
 			smclog(LOG_ERR, "Make sure your kernel has CONFIG_IPV6_MROUTE_MULTIPLE_TABLES=y");
 			break;
 
 		case EADDRINUSE:
-			smclog(LOG_ERR, "IPv6 multicast routing API already in use: %s",
-			       strerror(errno));
-			smclog(LOG_ERR, "Is another multicast routing daemon (mldproxy, pim6d) running?");
+			smclog(LOG_WARNING, "IPv6 multicast routing API already in use, skipping ...");
+			smclog(LOG_WARNING, "Is another multicast routing daemon (mldproxy, pim6d) running?");
 			break;
 
 		case EOPNOTSUPP:
@@ -835,17 +846,17 @@ static int mroute6_enable(int table_id)
 
 		default:
 			smclog(LOG_ERR, "Failed initializing IPv6 multicast routing API: %s",
-			       strerror(errno));
+			       strerror(err));
 			break;
 		}
 
-		return 1;
+		return err;
 	}
 
 	return 0;
 #endif /* HAVE_IPV6_MULTICAST_ROUTING */
 
-	return -1;
+	return EOPNOTSUPP;
 }
 
 /**
@@ -873,7 +884,7 @@ static int mroute6_add_mif(struct iface *iface)
 
 		case EAGAIN:
 			smclog(LOG_DEBUG, "No IPv6 multicast socket");
-			return -1;
+			return 0;
 
 		case ENOMEM:
 			smclog(LOG_WARNING, "Not enough available MIFs to create %s", iface->ifname);
@@ -881,7 +892,7 @@ static int mroute6_add_mif(struct iface *iface)
 
 		case EEXIST:
 			smclog(LOG_DEBUG, "Interface %s already has MIF %d.", iface->ifname, iface->mif);
-			return 0;
+			return mrdisc_sync(iface, AF_INET6);
 
 		default:
 			break;
@@ -892,13 +903,14 @@ static int mroute6_add_mif(struct iface *iface)
 		return -1;
 	}
 
-	return 0;
+	return mrdisc_sync(iface, AF_INET6);
 }
 
 static int mroute6_del_mif(struct iface *iface)
 {
 	int rc = 0;
 
+	mrdisc_deregister(iface, AF_INET6);
 	if (iface->mif == ALL_VIFS)
 		return 0;
 
@@ -951,6 +963,25 @@ static int mroute_resolve(struct mroute *route)
 }
 
 /*
+ * WRONGVIF/WRONGMIF upcall handler.  The BSDs loop a routed packet back
+ * on its outbound interfaces, where the kernel reports it on the wrong
+ * VIF.  Moving the entry there would stop the flow.
+ */
+static int mroute_move(struct mroute *route)
+{
+#ifndef __linux__
+	struct mroute *kern = mfc_find(route);
+
+	if (kern && kern->ttl[route->inbound]) {
+		errno = EALREADY;
+		return -1;
+	}
+#endif
+
+	return mroute_resolve(route);
+}
+
+/*
  * NOCACHE upcall handler.  Resolve via mroute_resolve(); on miss
  * install a zero-ttl stop filter so the kernel stops upcalling NOCACHE
  * for this (S,G,IIF).
@@ -975,6 +1006,7 @@ static int mroute_dyn_add(struct mroute *route)
 int mroute_init(int table_id, int cache_tmo)
 {
 	static int running = 0;
+	int err4, err6;
 
 	TAILQ_INIT(&conf_list);
 	TAILQ_INIT(&kern_list);
@@ -985,8 +1017,12 @@ int mroute_init(int table_id, int cache_tmo)
 		timer_add(cache_tmo, cache_flush, NULL);
 	}
 
-	return  mroute4_enable(table_id) ||
-		mroute6_enable(table_id);
+	err4 = mroute4_enable(table_id);
+	err6 = mroute6_enable(table_id);
+	if (!err4 || !err6)
+		return 0;
+
+	return err4 == EADDRINUSE || err6 == EADDRINUSE ? EADDRINUSE : EOPNOTSUPP;
 }
 
 void mroute_exit(void)
@@ -1009,7 +1045,7 @@ int mroute_add_vif(char *ifname, const struct phyint *opt)
 		iface->threshold      = opt->threshold;
 		iface->proxy          = opt->proxy;
 		iface->proxy_querier  = opt->proxy_querier;
-		iface->query_interval = opt->query_interval;
+		memcpy(iface->qconf, opt->qconf, sizeof(iface->qconf));
 		iface->unused         = 0;
 		if (mroute4_add_vif(iface))
 			rc = -1;
@@ -1178,8 +1214,17 @@ static int show_mroute_json(int sd, struct mroute *r, int first)
 		sent_oif = 1;
 		iface = iface_outbound_iterator(r, 0);
 	}
-	ipc_send(sd, "]}", 2);
-	return 0;
+
+	if (is_ssm(r)) {
+		struct mroute_stats ms = { 0 };
+
+		kern_stats(r, &ms);
+		snprintf(line, sizeof(line), "],\"packets\":%lu,\"bytes\":%lu,\"wrong-if\":%lu}",
+			 ms.ms_pktcnt, ms.ms_bytecnt, ms.ms_wrong_if);
+	} else
+		strlcpy(line, "]}", sizeof(line));
+
+	return ipc_send(sd, line, strlen(line));
 }
 
 static int show_mroute(int sd, struct mroute *r, int inw, int detail)

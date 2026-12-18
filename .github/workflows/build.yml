@@ -40,10 +40,10 @@ jobs:
           for i in 1 2 3; do
               sudo timeout 120 apt-get -y update && break
           done
-          sudo apt-get -y install pkg-config libsystemd-dev libcap-dev tshark iptables valgrind
+          sudo apt-get -y install pkg-config libsystemd-dev libcap-dev jq iptables valgrind socat
       - name: Install mtools
         run: |
-          git clone --depth 1 -b v3.2 https://github.com/troglobit/mtools /tmp/mtools
+          git clone --depth 1 -b v3.3 https://github.com/troglobit/mtools /tmp/mtools
           make -C /tmp/mtools
           sudo make -C /tmp/mtools install prefix=/usr
       - uses: actions/checkout@v6
@@ -53,7 +53,7 @@ jobs:
         # root dropped and wants to write .trs and .log files.
         run: |
           set -x
-          OPTS="--cache-file=/tmp/config.cache --prefix= --enable-mrdisc --enable-test"
+          OPTS="--cache-file=/tmp/config.cache --prefix="
           ./autogen.sh
           if [ "$CC" = "clang" ]; then
               compat_valgrind="-gdwarf-4"
@@ -96,22 +96,30 @@ jobs:
           path: test/*
 
   freebsd:
-    # Verify the build on FreeBSD, the tests need Linux network namespaces
+    # Verify the build on FreeBSD, with a smoke test.  The tests of make
+    # check need Linux network namespaces.
     name: freebsd
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    defaults:
+      run:
+        shell: cpa.sh {0}
     steps:
       - uses: actions/checkout@v6
-      - name: Build on FreeBSD
-        uses: vmactions/freebsd-vm@v1
+      - name: Start FreeBSD
+        uses: cross-platform-actions/action@v1.8.0
         with:
-          usesh: true
-          prepare: |
-            pkg install -y autoconf automake libtool pkgconf
-          run: |
-            set -e
-            ./autogen.sh
-            ./configure
-            make -j3
-            ./src/smcrouted -h
-            ./src/smcroutectl -h
+          operating_system: freebsd
+          version: '15.1'
+      - name: Build
+        run: |
+          set -e
+          sudo pkg install -y autoconf automake libtool pkgconf
+          ./autogen.sh
+          ./configure
+          make -j3
+          ./src/smcrouted -h
+          ./src/smcroutectl -h
+      - name: Smoke test
+        run: |
+          sudo sh test/freebsd.sh

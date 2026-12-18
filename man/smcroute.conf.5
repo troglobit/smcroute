@@ -74,10 +74,8 @@ below.
 Seconds between the general queries sent as querier on a
 .Cm downstream
 interface, 1 to 1024, default 125.  Values below 10 are not
-recommended.  Can be overridden per interface with the
-.Cm phyint
-option
-.Cm query-interval .
+recommended.  This and the following three settings can be overridden per interface, see
+.Cm phyint .
 .It Cm global-response-interval Ar SEC
 Maximum response time hosts get for a general query, 1 to 1024,
 default 10.  A longer time spreads the reports out.  It is capped at
@@ -103,6 +101,14 @@ IP option Router Alert on the queries sent, RFC 3376 \(sc4.1.3 and
 RFC 3810 \(sc5, on by default.  Turn it off for hosts whose IP stack
 hard-codes the IP header length and drops packets with options, seen
 in industrial devices.
+.It Cm proxy-limit Ar NUM
+Maximum number of memberships the IGMP/MLD proxy keeps, default 4096,
+the same as the multicast database of a Linux bridge.  A group counts
+once per
+.Cm downstream
+interface it has members on.  When the limit is reached reports for new
+groups are ignored, and logged once, until a membership times out.
+Known groups are not affected.  Use 0 for no limit.
 .It Cm topology-query on | off
 General query when a port of a bridge starts forwarding, on by
 default.  Link up, STP settling and a port added to the bridge all
@@ -115,7 +121,7 @@ startup burst.  Applies to a
 .Cm downstream
 that is the bridge itself or a VLAN interface on top of it.  Linux
 only.
-.It Cm phyint Ar IFNAME Oo Cm enable | Cm disable Oc Oo Cm mrdisc Oc Oo Cm upstream | Cm downstream Oc Oo Cm proxy-querier Oc Oo Cm ttl-threshold Ar TTL Oc Oo Cm query-interval Ar SEC Oc
+.It Cm phyint Ar IFNAME Oo Cm enable | Cm disable Oc Oo Cm mrdisc Oc Oo Cm upstream | Cm downstream Oc Oo Cm proxy-querier Oc Oo Cm ttl-threshold Ar TTL Oc Op Ar QUERIER ...
 .Nm smcrouted
 maps interfaces to virtual interfaces (VIFs), which the multicast
 routing stack actually employs.  VIFs are allocated on demand, the
@@ -137,11 +143,15 @@ systems support 32 in total — so on hosts with many interfaces only
 list the ones you actually need.
 .Pp
 .Cm mrdisc
-is an IPv4 specific feature flag to enable Multicast Router Discovery
-protocol, RFC4286, announcement.  This standard is supported by some
+enables Multicast Router Discovery, RFC4286, on the interface:
+advertisements for IPv4 and IPv6, and replies to solicitations.  This standard is supported by some
 switch (and router) manufacturers and may be used instead of having
 .Cm mgroup
 statements for all possible multicast groups you may want to forward.
+.Cm igmp-mrdisc
+and
+.Cm mld-mrdisc
+enable it for one protocol only.
 .Pp
 .Cm upstream
 and
@@ -186,12 +196,55 @@ consider it to be routed.  The default value (1) means a TTL of 2 or
 higher is needed for a frame to be forwarded to the routing stack,
 otherwise it is considered link-local.  See
 .Xr smcrouted 8
-for more information on multicast scoping.
+for more information on multicast scoping.  IPv4 only on Linux, where
+the IPv6 multicast routing API has no threshold per outbound interface.
 .Pp
-.Cm query-interval
-overrides
-.Cm global-query-interval
-on this interface, 1 to 1024 seconds.
+The querier settings can be changed per interface.  Each of
+.Cm query-interval ,
+.Cm response-interval ,
+.Cm last-member-interval
+and
+.Cm robustness
+overrides the global setting of the same name, with the same range.
+Prefix one with
+.Cm igmp-
+or
+.Cm mld-
+to set it for that protocol only:
+.Bd -literal -offset indent
+phyint lan0 enable downstream igmp-query-interval 30 mld-robustness 3
+.Ed
+.Pp
+.Cm igmpv1 ,
+.Cm igmpv2
+and
+.Cm mldv1
+set the highest version to query with on a
+.Cm downstream ,
+for hosts that do not answer IGMPv3 or MLDv2 queries.  The default is
+.Cm igmpv3
+and
+.Cm mldv2 .
+Older queriers and hosts on the link lower the version further, as
+before.  The version of the reports sent on the
+.Cm upstream
+is up to the kernel, on Linux see the
+.Va force_igmp_version
+and
+.Va force_mld_version
+sysctl.
+.Pp
+.Cm igmp off
+and
+.Cm mld off
+keep one protocol out of the proxy on the interface.  On a
+.Cm downstream
+no queries are sent and reports are ignored, on the
+.Cm upstream
+no groups are joined, and the proxy forwards nothing of that address
+family to or from the interface.  Static
+.Cm mroute
+directives are not affected.
 .Pp
 .Sy Note:
 all
@@ -211,6 +264,39 @@ or, if
 is used, first in a file named,
 .Pa 00-phyint.conf ,
 or similar.
+.It Cm mfilter Oo Cm from Ar IFNAME Oc Cm allow | Cm deny Cm group Ar GROUP[/LEN]
+Allow or deny the group, or range of groups, in IGMP/MLD proxying.
+Memberships for a denied group are not learned from the hosts on
+.Cm downstream
+interface
+.Ar IFNAME ,
+on any downstream interface when
+.Cm from
+is left out, so the group is not subscribed to on the upstream
+interface.  What the hosts there send to the group is not forwarded
+either.  Use it to keep, e.g., SSDP and other site-local groups from
+leaking upstream:
+.Bd -literal -offset indent
+mfilter deny group 239.255.255.250
+.Ed
+.Pp
+The rule with the longest matching prefix decides, so the order of the
+rules does not matter.  Of two rules with the same prefix length, one
+.Cm from
+an interface goes before one for all interfaces.  A group no rule
+matches is allowed.  To allow only a few groups:
+.Bd -literal -offset indent
+mfilter           deny  group 224.0.0.0/4
+mfilter from lan0 allow group 239.1.0.0/16
+.Ed
+.Pp
+.Ar IFNAME
+can be an interface wildcard, and need not exist yet.  On reload,
+memberships that are no longer allowed are dropped at once.  Static
+.Cm mroute
+and
+.Cm mgroup
+directives are not affected.
 .It Cm mgroup from Ar IIF Oo Cm source Ar SOURCE[/LEN] Oc Cm group Ar GROUP[/LEN]
 Join a multicast group, with optional prefix length, on a given inbound
 interface (IIF).  The source address is optional, but if given a source
@@ -318,7 +404,13 @@ etc.  Wildcards are available for inbound interfaces.
 #   router-timeout <1-1024>
 #   topology-query <on|off>
 #   router-alert <on|off>
-#   phyint IFNAME <enable|disable> [mrdisc] [upstream|downstream] [proxy-querier] [ttl-threshold <1-255>] [query-interval <1-1024>]
+#   proxy-limit <0-1000000>
+#   phyint IFNAME <enable|disable> [mrdisc] [upstream|downstream] [proxy-querier] [ttl-threshold <1-255>] [QUERIER ...]
+#   QUERIER: [igmp-mrdisc] [mld-mrdisc] [igmp|mld <on|off>] [igmpv1|igmpv2|igmpv3] [mldv1|mldv2]
+#            [query-interval <1-1024>] [response-interval <1-1024>]
+#            [last-member-interval <1-1024>] [robustness <2-10>]
+#            The last four also take an igmp- or mld- prefix.
+#   mfilter [from IFNAME] <allow|deny> group GROUP[/LEN]
 #   mgroup from IIF [source ADDR[/LEN]] group GROUP[/LEN]
 #   mroute from IIF [source ADDR[/LEN]] group GROUP[/LEN] to OIF [OIF ...]
 #   include /path/to/*.conf
@@ -360,6 +452,9 @@ mroute from eth0 group 225.0.0.0/24 to eth1 eth2
 phyint wan0 enable upstream
 phyint lan0 enable downstream
 
+# Keep SSDP on the LAN, the longest matching prefix decides.
+mfilter deny group 239.255.255.250
+
 # Include any snippet in /etc/smcroute.d/, but please remember that
 # all phyint statements must be read first.
 include /etc/smcroute.d/*.conf
@@ -376,6 +471,13 @@ and may not work as intended in all use-cases.  Also, depending on
 kernel and CPU load, account for the setup time to detect and install
 the route, expect at least one initial frame to be lost when using (*,G)
 rules.
+.Sh COMPATIBILITY
+.Cm ssmgroup
+from older releases still works.  It is now
+.Cm mgroup
+with a
+.Cm source
+argument.
 .Sh FILES
 .Pa /etc/smcroute.conf ,
 .Pa /etc/smcroute.d/*.conf

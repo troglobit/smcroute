@@ -45,6 +45,7 @@ static void addr_from_wire(inet_addr_t *addr, const uint8_t *ptr, size_t alen)
 		return;
 	}
 #endif
+	(void)alen;
 	{
 		struct in_addr in;
 
@@ -179,7 +180,7 @@ void igmp_recv(int ifindex, uint8_t *buf, size_t len)
 	struct igmp *igmp;
 	struct in_addr saddr;
 	struct ip *ip;
-	size_t hlen, dlen;
+	size_t hlen, tlen, dlen;
 	int mrt, gen;
 
 	iface = iface_find(ifindex);
@@ -191,9 +192,10 @@ void igmp_recv(int ifindex, uint8_t *buf, size_t len)
 	if (hlen < sizeof(*ip) || hlen > len)
 		return;
 
-	dlen = ntohs(ip->ip_len) - hlen;
-	if (dlen < IGMP_MINLEN || hlen + dlen > len)
+	tlen = ntohs(ip->ip_len);
+	if (tlen < hlen + IGMP_MINLEN || tlen > len)
 		return;
+	dlen = tlen - hlen;
 
 	/* our own, looped back */
 	if (iface->inaddr.s_addr && ip->ip_src.s_addr == iface->inaddr.s_addr)
@@ -210,9 +212,13 @@ void igmp_recv(int ifindex, uint8_t *buf, size_t len)
 	}
 
 	inet_addr_set(&group, &igmp->igmp_group);
-	smclog(LOG_DEBUG, "IGMP type 0x%02x from %s to %s on %s, group %s", igmp->igmp_type, s1,
-	       inet_ntop(AF_INET, &ip->ip_dst, s2, sizeof(s2)), iface->ifname,
-	       inet_addr2str(&group, s3, sizeof(s3)));
+	inet_ntop(AF_INET, &ip->ip_dst, s2, sizeof(s2));
+	if (igmp->igmp_type == IGMP_V3_MEMBERSHIP_REPORT)
+		smclog(LOG_DEBUG, "IGMP type 0x%02x from %s to %s on %s", igmp->igmp_type, s1, s2,
+		       iface->ifname);
+	else
+		smclog(LOG_DEBUG, "IGMP type 0x%02x from %s to %s on %s, group %s", igmp->igmp_type, s1, s2,
+		       iface->ifname, inet_addr2str(&group, s3, sizeof(s3)));
 
 	switch (igmp->igmp_type) {
 	case IGMP_MEMBERSHIP_QUERY:

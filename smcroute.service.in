@@ -1,5 +1,5 @@
 [Unit]
-Description=Static multicast routing daemon
+Description=Simple multicast routing daemon
 Documentation=man:smcrouted
 Documentation=man:smcroute.conf
 Documentation=man:smcroutectl
@@ -10,16 +10,30 @@ Requires=network-online.target
 
 [Service]
 Type=@DAEMON_TYPE@
+Environment=SMCROUTED_OPTS= SMCROUTED_ARGS=
 EnvironmentFile=-@SYSCONFDIR@/default/smcroute
 ExecStart=@SBINDIR@/smcrouted -n -s $SMCROUTED_OPTS $SMCROUTED_ARGS
 ExecReload=@SBINDIR@/smcroutectl reload
 NotifyAccess=main
+RuntimeDirectory=smcroute
 
-# Hardening settings
+# Hardening settings, they apply to the -e script as well.
+# CAP_SETUID, CAP_SETGID and CAP_CHOWN are for -p USER:GROUP
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW CAP_SETUID CAP_SETGID CAP_CHOWN
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK AF_PACKET
 NoNewPrivileges=true
 ProtectControlGroups=true
 ProtectSystem=full
 ProtectHome=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectClock=true
+ProtectHostname=true
+PrivateDevices=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+SystemCallArchitectures=native
 
 [Install]
 WantedBy=multi-user.target

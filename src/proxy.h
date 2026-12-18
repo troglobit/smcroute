@@ -27,6 +27,7 @@
 
 struct iface;
 struct mroute;
+struct phyint;
 
 /*
  * Host protocol generation, shared by IGMP and MLD:
@@ -36,6 +37,9 @@ struct mroute;
 #ifdef ENABLE_PROXY
 void proxy_conf_reset(void);
 int  proxy_conf      (const char *keyword, const char *arg);
+int  proxy_conf_phyint(struct phyint *opt, const char *keyword, const char *arg);
+int  proxy_filter    (const char *ifname, inet_addr_t *group, int len, int deny);
+void proxy_reload_end(void);
 void proxy_exit      (void);
 
 void proxy_sync      (struct iface *iface);
@@ -54,10 +58,13 @@ int  proxy_show_querier(int sd, enum show_mode mode);
 #else
 #define proxy_conf_reset()
 #define proxy_conf(keyword, arg) 0
+#define proxy_conf_phyint(opt, keyword, arg) 0
+#define proxy_filter(ifname, group, len, deny) ((void)(ifname), errno = ENOTSUP, -1)
+#define proxy_reload_end()
 #define proxy_exit()
 #define proxy_sync(iface)
-#define proxy_oifs(kern)        0
-#define proxy_topology(bridge, port)
+static inline int  proxy_oifs(struct mroute *kern)       { (void)kern; return 0; }
+static inline void proxy_topology(int bridge, int port) { (void)bridge; (void)port; }
 #define proxy_show(sd, mode)    1
 #define proxy_show_querier(sd, mode) 1
 #endif

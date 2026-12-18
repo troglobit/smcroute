@@ -4,7 +4,7 @@
 .Os
 .Sh NAME
 .Nm smcrouted
-.Nd SMCRoute, a static multicast router
+.Nd SMCRoute, a simple multicast router
 .Sh SYNOPSIS
 .Nm smcrouted
 .Op Fl nNhsv
@@ -22,7 +22,7 @@
 .Op Fl u Ar FILE
 .Sh DESCRIPTION
 .Nm
-is a static multicast routing daemon providing fine grained control over
+is a simple multicast routing daemon providing fine grained control over
 the multicast forwarding cache (MFC) in the UNIX kernel.  Both IPv4 and
 IPv6 are fully supported.
 .Pp
@@ -126,19 +126,24 @@ to increase verbosity.  Returns non-zero on error.
 .It Fl h
 Show summary of command line options and exit.
 .It Fl i Ar NAME
-Set daemon identity.  Used to create unique PID, IPC socket, and
-configuration file names, as well as set the syslog identity.  E.g.,
-.Fl I Ar foo
+Set daemon identity.  Used for the configuration file name, the
+runtime directory with the PID file and IPC socket, and the syslog
+identity.  E.g.,
+.Fl i Ar foo
 would make
 .Nm
 look for
 .Cm /etc/foo.conf ,
 write its PID to
-.Cm /var/run/foo.pid
+.Cm /var/run/foo/pid
 and create an IPC socket for
 .Nm smcroutectl
 in
-.Cm /var/run/foo.sock .
+.Cm /var/run/foo/sock .
+.Nm
+creates the directory, owned by the user and group from
+.Fl p Ar USER:GROUP ,
+so the files can be removed at exit also after dropping root.
 .Pp
 For
 .Nm smcroutectl
@@ -153,9 +158,9 @@ instances, using multiple routing tables, on Linux.
 Set log level: none, err, notice, info, debug.  Default is notice.
 .It Fl m Ar SEC
 Modify Multicast Router Discovery (mrdisc) announcement interval.
-Default 20 sec.  This option is only available when
+Default 20 sec, RFC4286.  Not available when
 .Nm
-is built with mrdisc support (Linux, and IPv4, only). RFC4286.
+is built without mrdisc support.
 .It Fl n
 Run daemon in foreground, do not detach from controlling terminal
 .It Fl N
@@ -170,17 +175,24 @@ command.  Hosts with many unrelated multicast capable interfaces
 therefore no longer risk exhausting the kernel's VIF table (usually
 32 slots) just by starting the daemon.
 .It Fl p Ar USER Op :GROUP
-Drop root privileges to USER:GROUP after start and retain CAP_NET_ADMIN
-capabilities only.  The :GROUP is optional.  This option is only
-available when
+Drop root privileges to USER:GROUP after start, keeping only the
+capabilities CAP_NET_ADMIN and CAP_NET_RAW.  The :GROUP is optional.
+.Nm
+exits if it cannot drop the privileges.  This option is only available
+when
 .Nm
 is built with libcap support.
 .It Fl P Ar FILE
 Set PID file name, and optionally full path, in case you need to
-override the default identity, or the identity set with
+override the default
+.Pa pid
+file in the runtime directory.  A name without a path,
+.Ar NAME ,
+is created as
+.Pa NAME.pid
+in the runtime directory, see
 .Fl i Ar NAME .
-Regardless, setting this option overrides all others, but it is
-recommended to use the ident option instead.
+It is recommended to use the ident option instead.
 .It Fl s
 Let daemon log to syslog, default unless running in foreground.
 .It Fl t Ar ID
@@ -217,6 +229,14 @@ sufficient, e.g. for testing.  The default depends on how
 .Nm
 is configured at build time, see
 .Sx FILES .
+.Pp
+The socket is created with mode 0660.  It is owned by root, or by the
+user and group from
+.Fl p Ar USER:GROUP .
+A build configured
+.Cm --with-group=NAME
+always sets that group, so its members can use
+.Nm smcroutectl .
 .It Fl v
 Show program version and support information.
 .El
@@ -262,6 +282,15 @@ Beware that these environment variables are unconditionally overwritten by
 .Nm
 and can thus not be used to pass information to the script from outside of
 .Nm .
+.Pp
+The script is meant for debugging and small setups.
+.Nm
+starts it once per event, with no limit on how often, and does not wait
+for it to finish.  A burst of new (*,G) flows, or of membership reports
+from the hosts on a downstream interface, starts as many scripts.  Avoid
+it on networks with hosts you do not trust, in particular with IGMP/MLD
+proxying.  The script runs as root, or as the user from
+.Fl p Ar USER .
 .Sh OPERATION
 .Ss Introduction
 When
@@ -468,9 +497,9 @@ to enable.
 For convenience in sending signals,
 .Nm
 writes its process ID to
-.Pa /var/run/smcroute.pid
+.Pa /var/run/smcroute/pid
 upon startup, unless the
-.Fl p Ar FILE
+.Fl P Ar FILE
 or
 .Fl i Ar NAME
 options are used to change the identity or file name used.  The
@@ -498,7 +527,7 @@ on
 .Ar SIGHUP .
 Like the PID file, the name of the configuration file may be different
 depending on command line options given to the daemon.  Most notably,
-.Fl I Ar IDENT
+.Fl i Ar NAME
 defines the full suite of files used by the
 .Nm
 daemon.  See
@@ -511,7 +540,14 @@ configuration directory, or file(s) to include, defined by
 See
 .Xr smcroute.conf 5
 for details.
-.It Pa /var/run/smcroute.pid
+.It Pa /var/run/smcroute/
+Runtime directory, created by
+.Nm
+and owned by the user from
+.Fl p Ar USER .
+Named after the identity, see
+.Fl i Ar NAME .
+.It Pa /var/run/smcroute/pid
 Default PID file (re)created by
 .Nm
 when it has started up and is ready to receive commands.  See also the
@@ -519,7 +555,7 @@ when it has started up and is ready to receive commands.  See also the
 or
 .Fl P Ar FILE
 options which can change the default name.
-.It Pa /var/run/smcroute.sock
+.It Pa /var/run/smcroute/sock
 IPC socket created by
 .Nm
 for use by
@@ -528,7 +564,7 @@ Same caveats apply to this file as the previous two, command line
 options
 .Fl i Ar NAME
 and
-.Fl S Ar FILE
+.Fl u Ar FILE
 to the daemon can be used to change the socket file name.
 .It Pa /proc/net/ip_mr_cache
 Linux specific, holds active IPv4 multicast routes.
@@ -584,6 +620,60 @@ etc.
 .It 76   Ta EX_PROTOCOL    Ta Kernel does not seem to support multicast routing
 .It 77   Ta EX_NOPERM      Ta Not enough permissions to run
 .It 78   Ta EX_CONFIG      Ta Parse error in configuration file
+.El
+.Sh LIMITATIONS
+The IGMP/MLD proxy covers the common case: an edge router or gateway
+with hosts on its
+.Cm downstream
+interfaces and one path towards the sources.  Some features of larger
+proxies, e.g., mcproxy, are left out:
+.Bl -bullet
+.It
+One
+.Cm upstream
+interface per daemon.  Groups cannot be divided between several
+upstream interfaces.
+.It
+Lightweight IGMPv3 and MLDv2, RFC 5790.  A membership is either a list
+of sources to include, or all sources.  The source list of a report in
+exclude mode is ignored, and no group-and-source specific queries are
+sent.
+.It
+.Cm mfilter
+matches on the group only.  There are no filters per source, and none
+for the upstream interface.
+.It
+Queries start out as IGMPv3 and MLDv2, with fallback per interface and
+group when older hosts are heard.  The version cannot be set per
+interface.
+.It
+When another querier is elected,
+.Nm
+keeps its own timers.  It does not adopt the query interval and
+robustness of that querier, RFC 3376 section 6.2.1, so use the same
+values on all routers on a link.
+.It
+There is no loop detection.  As in RFC 4605, the interfaces must form
+a tree with the
+.Cm upstream
+towards its root.
+.It
+Proxy queries,
+.Cm proxy-querier ,
+and the topology query are Linux only.  Outside Linux only IGMP
+proxying has been tested, on FreeBSD.
+.El
+.Sh COMPATIBILITY
+Options from older releases that still work.  Use the current form in
+new setups.
+.Bl -tag -width "-I NAME" -offset indent
+.It Fl I Ar NAME
+Now
+.Fl i Ar NAME .
+.It Fl N
+No longer needed, interfaces are only used when
+.Pa smcroute.conf
+references them.
 .El
 .Sh SEE ALSO
 .Xr smcroute.conf 5 ,

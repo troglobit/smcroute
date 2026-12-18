@@ -31,7 +31,7 @@ print "Starting smcrouted ..."
 sleep 2
 
 print "Starting collector, the startup query is already sent ..."
-C1=$(capture "$LEFT" "/tmp/$NM/b1.pcap" igmp)
+C1=$(capture "$LEFT" "/tmp/$NM/b1.ctrl" -4)
 sleep 1
 
 print "Flapping bridge port b1 ..."
@@ -40,11 +40,10 @@ sleep 1
 ip link set b1 up
 sleep 3
 kill $C1
-sleep 1
 
 print "Analyzing ..."
-tshark -r "/tmp/$NM/b1.pcap" 2>/dev/null
-b1=$(tshark -r "/tmp/$NM/b1.pcap" -Y 'igmp.type == 0x11' 2>/dev/null | grep -c .)
+cat "/tmp/$NM/b1.ctrl"
+b1=$(grep -c "IGMP v[0-9] query, general" "/tmp/$NM/b1.ctrl")
 echo " => $b1 IGMP queries on b1 after the port came up, expected >= 1"
 
 # shellcheck disable=SC2086

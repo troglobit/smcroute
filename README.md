@@ -1,4 +1,4 @@
-<div align="center"><img src="doc/wordmark.svg" width="560" alt="SMCRoute - A static multicast routing daemon">
+<div align="center"><img src="doc/wordmark.svg" width="560" alt="SMCRoute - A simple multicast routing daemon">
 
 [![License Badge][]][License] [![GitHub Status][]][GitHub] [![Coverity Status][]][Coverity Scan]
 </div>
@@ -30,7 +30,7 @@ Table of Contents
 About
 -----
 
-SMCRoute is a static multicast routing daemon providing fine grained
+SMCRoute is a simple multicast routing daemon providing fine grained
 control over the multicast forwarding cache (MFC) in the UNIX kernel.
 Both IPv4 and IPv6 are fully supported.
 
@@ -62,8 +62,7 @@ error messages and their fixes are collected in [TROUBLESHOOTING.md][1].
 Features
 --------
 
-All features, except [mrdisc][], are supported for both IPv4 and IPv6.
-Please note, some features may not be available on systems other than
+All features are supported for both IPv4 and IPv6.  Please note, some features may not be available on systems other than
 Linux.  E.g., FreeBSD does not have SSM group join support.
 
   - Configuration file support, `/etc/smcroute.conf`
@@ -74,7 +73,7 @@ Linux.  E.g., FreeBSD does not have SSM group join support.
     routing, including support for `(*,G/LEN)` and `(S/LEN,G/LEN)`
   - IGMP/MLD proxying, [RFC4605][], as a replacement for igmpproxy and
     mcproxy, including source-specific multicast (SSM) through the proxy
-  - Optional built-in [mrdisc][] support for IPv4, [RFC4286][]
+  - Multicast router discovery, [mrdisc][], [RFC4286][]
   - Support for multiple routing tables on Linux
   - Client to add/remove routes, join/leave groups, and built-in support
     to show both routes and joined groups
@@ -104,8 +103,8 @@ are tracked per source, so SSM works through the proxy; the source
 lists of EXCLUDE mode reports are ignored, as in [RFC5790][].  One
 upstream per `smcrouted` is supported, and static `mroute` rules can be
 mixed in freely.  The querier timers follow the RFC defaults and can be
-changed in `smcroute.conf`: `global-query-interval`, `robustness`, and
-`query-interval` per `phyint`, see the manual.  A
+changed in `smcroute.conf`, globally or per `phyint` and protocol, e.g.,
+`global-query-interval` and `igmp-query-interval`, see the manual.  A
 downstream without an address queries from 0.0.0.0 and ::, like a
 snooping switch, and `proxy-querier` forces that for a bridge that
 should only stand in until a real querier appears.  When a port of a
@@ -120,6 +119,14 @@ multicast database without waiting for the next interval.
 lists the memberships, with `-d` the proxy interfaces and their
 elected queriers, and the querier state per interface and protocol.
 JSON output with `-j`.
+
+Groups can be kept out of the proxy with `mfilter`, e.g., SSDP:
+
+    mfilter deny group 239.255.255.250
+
+The longest matching prefix decides, so a `deny` for 224.0.0.0/4 with
+an `allow` for a smaller range lets only that range through.  A rule
+can be limited to one downstream with `from IFNAME`.
 
 Usage
 -----
@@ -217,6 +224,12 @@ receives a `SIGHUP` or installs a multicast route to the kernel.  This
 is useful if you, for instance, also run a NAT firewall and need to
 flush connection tracking after installing a multicast route.
 
+The script is meant for debugging and small setups.  `smcrouted` starts
+it once per event, with no limit on how often.  With IGMP/MLD proxying,
+every membership that comes or goes on a downstream interface is an
+event, so any host there can start scripts at will.  Avoid `-e CMD` on
+networks with hosts you do not trust.
+
 
 ### Many Interfaces
 
@@ -285,13 +298,13 @@ IGMP and MLD are not divided this way, they reach every daemon, so only
 enable IGMP/MLD proxying on interfaces no other multicast router acts
 on.
 
-The `-i NAME` option alters the default syslog name, config file, PID
-file, and client socket file name used.  In the first instance above,
-`smcrouted` will use:
+The `-i NAME` option alters the default syslog name, config file, and
+the runtime directory with the PID file and client socket.  In the
+first instance above, `smcrouted` will use:
 
 - `/etc/mrt1.conf`
-- `/var/run/mrt1.pid`
-- `/var/run/mrt1.sock`
+- `/var/run/mrt1/pid`
+- `/var/run/mrt1/sock`
 
 and syslog messages will use the `mrt1` identity as well.  Remember to
 use the same `-i NAME` also to `smcroutectl`.
@@ -353,13 +366,11 @@ Multicast Router Discovery
 --------------------------
 
 Another interesting feature is multicast router discovery, [mrdisc][],
-described in [RFC4286][].  This feature is disabled by default, enable
-with `configure --enable-mrdisc`.  When enabled it periodically sends
-out an IGMP message on inbound interfaces¹ to alert switches to open up
-multicast in that direction.  Not many managed switches have support for
-this yet.
-
-> **Note:** [mrdisc][] only works on Linux due to `SO_BINDTODEVICE`.
+described in [RFC4286][].  It periodically sends an advertisement, an
+IGMP and an ICMPv6 message, on inbound interfaces¹ to alert switches to
+open up multicast in that direction, and answers solicitations from
+them.  The Linux bridge and some managed switches support it.  To build
+without it, use `configure --disable-mrdisc`.
 
 ____  
 ¹ Notice the `mrdisc` flag to the above `phyint eth0` directive, which
@@ -432,7 +443,8 @@ drop `--prefix`, installing to `/usr/local`, or use `--prefix=/opt`.
 
 As of SMCRoute v2.2 support for privilege separation using the `libcap`
 library was added.  It is used to drop full root privileges at startup,
-retaining only `CAP_NET_ADMIN` for managing the multicast routes.
+retaining only `CAP_NET_ADMIN` for managing the multicast routes, and
+`CAP_NET_RAW` for the IGMP and MLD sockets.
 
 The build system searches for the `libcap` library and header file(s).
 Both `libcap-dev` and `pkg-config` are required.
@@ -440,6 +452,16 @@ Both `libcap-dev` and `pkg-config` are required.
 **Note:** Although support is automatically detected, the build system
           will issue a warning if `libcap` is missing.  This can be
           silenced with `configure --without-libcap`
+
+### IPC Socket Group
+
+`smcroutectl` talks to `smcrouted` over a UNIX domain socket, created
+with mode 0660 and owned by root, or by the user and group from `-p
+USER:GROUP`.  To let the members of a group, e.g., `wheel`, run
+`smcroutectl` without being root:
+
+    ./configure --with-group=wheel
+
 
 ### Integration with systemd
 
@@ -453,6 +475,14 @@ start `smcrouted`:
 Check that it started properly by inspecting the system log, or:
 
     $ sudo systemctl status smcroute.service
+
+To run more instances, e.g., one per routing table as in [Multiple
+Routing Tables](#multiple-routing-tables), use the template unit.  The
+instance name is the identity, so
+`smcroute@mrt1.service` runs `smcrouted -i mrt1`, which reads
+`/etc/mrt1.conf` and `/etc/default/mrt1`:
+
+    $ sudo systemctl enable --now smcroute@mrt1.service
 
 ### Static Build
 

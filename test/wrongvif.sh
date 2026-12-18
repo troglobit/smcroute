@@ -35,9 +35,6 @@
 # shellcheck source=/dev/null
 . "$(dirname "$0")/lib.sh"
 
-print "Checking dependencies ..."
-check_dep tshark
-
 print "Creating world ..."
 # Persistent netns mount files; nsenter --net=<file> opens them.  We
 # can't use `topo multi` because we need eth1 as a veth into a
@@ -108,26 +105,27 @@ nsenter --net="/tmp/$NM/R2" -- ../src/smcrouted -f "/tmp/$NM/shared.conf" -n -N 
 echo $! >> "/tmp/$NM/PIDs"
 sleep 1
 
-collect br0 -c10 'dst 225.1.2.3'
+print "Starting collector on br0 ..."
+sniff br0 225.1.2.3
 
 print "Phase 1: fpga1 emits first (ttl=11), R2 should install a stop filter ..."
-nsenter --net="/tmp/$NM/fpga1" -- ping -c 3 -W 1 -t 11 225.1.2.3 > /dev/null
+nsenter --net="/tmp/$NM/fpga1" -- msend -q -c 3 -t 11 -g 225.1.2.3
 sleep 1
 
 print "R2 MFC after Phase 1 (expect iif: eth0, no oifs):"
 nsenter --net="/tmp/$NM/R2" -- ip mroute
 
 print "Phase 2: fpga2 emits (ttl=21), WRONGVIF must remap to eth1 ..."
-nsenter --net="/tmp/$NM/fpga2" -- ping -c 3 -W 1 -t 21 225.1.2.3 > /dev/null
+nsenter --net="/tmp/$NM/fpga2" -- msend -q -c 3 -t 21 -g 225.1.2.3
 sleep 2
 
 print "R2 MFC after Phase 2 (expect iif: eth1, oifs: eth0):"
 nsenter --net="/tmp/$NM/R2" -- ip mroute
 
-print "Analyzing br0 pcap ..."
-lines1=$(tshark -r "/tmp/$NM/pcap" 2>/dev/null | grep 225.1.2.3 | grep 'ttl=10' | tee    "/tmp/$NM/result" | wc -l)
-lines2=$(tshark -r "/tmp/$NM/pcap" 2>/dev/null | grep 225.1.2.3 | grep 'ttl=20' | tee -a "/tmp/$NM/result" | wc -l)
-cat "/tmp/$NM/result"
+print "Analyzing br0 ..."
+sniffed br0 225.1.2.3 | tee "/tmp/$NM/result"
+lines1=$(grep -c 'TTL 10,' "/tmp/$NM/result")
+lines2=$(grep -c 'TTL 20,' "/tmp/$NM/result")
 echo " => $lines1 packets from R1 (ttl=10), expected >= 2"
 echo " => $lines2 packets from R2 (ttl=20), expected >= 1"
 

@@ -1,4 +1,4 @@
-/* Static multicast routing daemon
+/* Simple multicast routing daemon
  *
  * Copyright (C) 2011-2026  Joachim Wiberg <troglobit@gmail.com>
  *
@@ -27,6 +27,7 @@
 #include <sysexits.h>
 #include <unistd.h>
 #include <arpa/inet.h>
+#include <sys/stat.h>
 #include <sys/time.h>		/* gettimeofday() */
 #include <sys/un.h>
 
@@ -63,6 +64,9 @@ const char *prognm    = NULL;
 char *pid_file  = NULL;
 char *conf_file = NULL;
 char *sock_file = NULL;
+static char *pid_path = NULL;
+static char *run_dir  = NULL;
+static int   use_rundir = 0;
 int   conf_vrfy = 0;
 
 static uid_t uid = 0;
@@ -80,6 +84,7 @@ static void clean(void)
 	timer_exit();
 	ifevent_exit();
 	proxy_exit();
+	mrdisc_exit();
 	mroute_exit();
 	mcgroup_exit();
 	ipc_exit();
@@ -101,6 +106,7 @@ void reload(void)
 
 	mroute_reload_end();
 	mcgroup_reload_end();
+	proxy_reload_end();
 
 	/* Acknowledge client SIGHUP/reload */
 	notify_ready(NULL, uid, gid);
@@ -135,6 +141,9 @@ static void signal_init(void)
 	    sigaction(SIGTERM, &sa, NULL) ||
 	    sigaction(SIGINT,  &sa, NULL))
 		smclog(LOG_WARNING, "Failed setting up signal handlers: %s", strerror(errno));
+
+	/* an IPC client may go away before it has read the reply */
+	signal(SIGPIPE, SIG_IGN);
 }
 
 static void server_exit(void *arg)
@@ -144,10 +153,11 @@ static void server_exit(void *arg)
 	exit(0);
 }
 
-static int server_loop(void)
+static int server_loop(int conf_ok)
 {
 	script_init(script);
-	mrdisc_init(interval);
+	if (conf_ok)
+		script_exec(NULL);
 
 	while (running) {
 		if (reloading) {
@@ -155,17 +165,49 @@ static int server_loop(void)
 			reloading = 0;
 		}
 
-		socket_poll(NULL);
+		socket_poll(-1);
 	}
 
 	return 0;
+}
+
+static void rundir_init(void)
+{
+	struct stat st;
+
+	if (!use_rundir)
+		return;
+
+	if (mkdir(run_dir, 0755) && errno != EEXIST) {
+		smclog(LOG_WARNING, "Failed creating %s: %s", run_dir, strerror(errno));
+		use_rundir = 0;
+		return;
+	}
+	if (lstat(run_dir, &st) || !S_ISDIR(st.st_mode)) {
+		smclog(LOG_WARNING, "%s is not a directory", run_dir);
+		use_rundir = 0;
+	}
+}
+
+/*
+ * Owned by -p USER:GROUP, so the files can be removed at exit.  Not
+ * before the files are created, root may lack CAP_DAC_OVERRIDE.
+ */
+static void rundir_chown(void)
+{
+	if (!use_rundir)
+		return;
+
+	if (chown(run_dir, uid, gid))
+		smclog(LOG_WARNING, "Failed setting owner %d:%d on %s: %s", uid, gid,
+		       run_dir, strerror(errno));
 }
 
 /* Init everything before forking, so we can fail and return an
  * error code in the parent and the initscript will fail */
 static int start_server(void)
 {
-	int api = 2, busy = 0;
+	int rc;
 
 	if (geteuid() != 0) {
 		smclog(LOG_ERR, "Need root privileges to start %s", prognm);
@@ -203,20 +245,12 @@ static int start_server(void)
 	iface_init();
 	pending_init();
 
-	if (mroute_init(table_id, cache_tmo)) {
-		if (errno == EADDRINUSE)
-			busy++;
-		api--;
+	rc = mroute_init(table_id, cache_tmo);
+	if (rc == EADDRINUSE) {
+		smclog(LOG_ERR, "Another multicast routing application is already running.");
+		exit(EX_UNAVAILABLE);
 	}
-
-	/* At least one API (IPv4 or IPv6) must have initialized successfully
-	 * otherwise we abort the server initialization. */
-	if (!api) {
-		if (busy) {
-			smclog(LOG_ERR, "Another multicast routing application is already running.");
-			exit(EX_UNAVAILABLE);
-		}
-
+	if (rc) {
 		smclog(LOG_ERR, "Kernel does not support multicast routing.");
 		exit(EX_PROTOCOL);
 	}
@@ -224,60 +258,69 @@ static int start_server(void)
 	atexit(clean);
 	signal_init();
 	mcgroup_init();
-	ipc_init(sock_file);
+	rundir_init();
+	ipc_init(sock_file, uid, gid);
 	ifevent_init();
+	mrdisc_init(interval);
 
-	conf_read(conf_file, do_vifs);
+	rc = conf_read(conf_file, do_vifs);
 
 	/* Everything setup, notify any clients waiting for us */
-	notify_ready(pid_file, uid, gid);
+	notify_ready(pid_path, uid, gid);
+	rundir_chown();
 
 	/* Drop root privileges before entering the server loop */
-	cap_drop_root(uid, gid);
+	if (cap_drop_root(uid, gid)) {
+		smclog(LOG_ERR, "Failed dropping root privileges, exiting.");
+		exit(EX_OSERR);
+	}
 
-	return server_loop();
+	return server_loop(rc == 0);
 }
 
 static void cleanup(void)
 {
-	if (conf_file)
-		free(conf_file);
+	free(conf_file);
 	conf_file = NULL;
-	if (sock_file)
-		free(sock_file);
+	free(sock_file);
 	sock_file = NULL;
+	free(pid_path);
+	pid_path = NULL;
+	free(run_dir);
+	run_dir = NULL;
+}
+
+static char *compose(const char *fmt, const char *dir, const char *name)
+{
+	char *path;
+
+	if (asprintf(&path, fmt, dir, name) == -1) {
+		smclog(LOG_ERR, "Failed allocating memory, exiting: %s", strerror(errno));
+		exit(EX_OSERR);
+	}
+
+	return path;
 }
 
 static int compose_paths(void)
 {
-	/* Default .conf file path: "/etc" + '/' + "smcroute" + ".conf" */
-	if (!conf_file) {
-		size_t len = strlen(SYSCONFDIR) + strlen(ident) + 7;
+	if (!conf_file)
+		conf_file = compose("%s/%s.conf", SYSCONFDIR, ident);
 
-		conf_file = malloc(len);
-		if (!conf_file) {
-			smclog(LOG_ERR, "Failed allocating memory, exiting: %s", strerror(errno));
-			exit(EX_OSERR);
-		}
-
-		snprintf(conf_file, len, "%s/%s.conf", SYSCONFDIR, ident);
-	}
-
+	/* /run/IDENT/{pid,sock}, -P NAME is /run/IDENT/NAME.pid */
+	run_dir = compose("%s/%s", RUNSTATEDIR, ident);
 	if (!sock_file) {
-		size_t len = strlen(RUNSTATEDIR) + strlen(ident) + 7;
-
-		sock_file = malloc(len);
-		if (!sock_file) {
-			smclog(LOG_ERR, "Failed allocating memory, exiting: %s", strerror(errno));
-			exit(EX_OSERR);
-		}
-
-		snprintf(sock_file, len, "%s/%s.sock", RUNSTATEDIR, ident);
+		sock_file = compose("%s/%s", run_dir, "sock");
+		use_rundir = 1;
 	}
-
-	/* Default is to let pidfile() API construct PID file from ident */
-	if (!pid_file)
-		pid_file = ident;
+	if (!pid_file || pid_file[0] != '/') {
+		if (pid_file)
+			pid_path = compose("%s/%s.pid", run_dir, pid_file);
+		else
+			pid_path = compose("%s/%s", run_dir, "pid");
+		use_rundir = 1;
+	} else if (!(pid_path = strdup(pid_file)))
+		err(EX_OSERR, "Failed allocating memory");
 
 	atexit(cleanup);
 
@@ -286,20 +329,7 @@ static int compose_paths(void)
 
 static int usage(int code)
 {
-        char *pidfn;
-	size_t len;
-
 	compose_paths();
-	len = sizeof(RUNSTATEDIR) + strlen(pid_file) + 6;
-	pidfn = malloc(len);
-	if (!pidfn)
-		err(EX_OSERR, "Failed allocating memory for PID file name");
-
-	if (pid_file[0] != '/')
-		snprintf(pidfn, len, "%s/%s.pid", RUNSTATEDIR, pid_file);
-	else
-		snprintf(pidfn, len, "%s", pid_file);
-
 	printf("Usage:\n"
 	       "  %s [-hnNsv] [-c SEC] [-d SEC] [-e CMD] [-f FILE] [-i NAME] [-l LVL] "
 	       "\n"
@@ -318,7 +348,8 @@ static int usage(int code)
 	       "  -f FILE         Configuration file, default use ident NAME: %s\n"
 	       "  -F FILE         Check configuration file syntax, use -l to increase verbosity\n"
 	       "  -h              This help text\n"
-	       "  -i NAME         Identity for .conf/.pid/.sock file, and syslog, default: %s\n"
+	       "  -i NAME         Identity for .conf file, runtime directory, and syslog,\n"
+	       "                  default: %s\n"
 	       "  -l LVL          Set log level: none, err, notice*, info, debug\n"
 #ifdef ENABLE_MRDISC
 	       "  -m SEC          Multicast router discovery, 4-180, default: 20 sec\n"
@@ -336,9 +367,8 @@ static int usage(int code)
 	       "  -u FILE         UNIX domain socket path, for use with smcroutectl.\n"
 	       "                  Default use ident NAME: %s\n"
 	       "  -v              Show program version and support information\n"
-	       "\n", prognm, conf_file, ident, pidfn, sock_file);
+	       "\n", prognm, conf_file, ident, pid_path, sock_file);
 
-	free(pidfn);
 	cleanup();
 
 	return code;

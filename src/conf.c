@@ -59,6 +59,8 @@
 		smclog(LOG_INFO, "ipc: " fmt, ##args);			\
 	} while (0)
 
+#define MAX_INCLUDE_DEPTH 8
+
 #define WARN(fmt, args...) do {						\
 	if (conf)							\
 		smclog(LOG_WARNING, "%s line %zu: " fmt, conf->file,	\
@@ -115,6 +117,17 @@ static int match(char *keyword, char *token)
 
 	len = strlen(keyword);
 	return !strncmp(keyword, token, len);
+}
+
+/* The N of e.g. igmpvN, 0 if @token is something else */
+static int version(const char *token, const char *proto, int max)
+{
+	size_t len = strlen(proto);
+
+	if (strncmp(token, proto, len) || token[len] < '1' || token[len] > '0' + max || token[len + 1])
+		return 0;
+
+	return token[len] - '0';
 }
 
 int conf_mgroup(struct conf *conf, int cmd, char *iif, char *source, char *group)
@@ -174,6 +187,48 @@ int conf_mgroup(struct conf *conf, int cmd, char *iif, char *source, char *group
 	}
 done:
 	return rc;
+}
+
+static int conf_mfilter(struct conf *conf, char *iif, char *group, int deny)
+{
+	inet_addr_t grp = { 0 };
+	char *plen;
+	int rc = 0;
+	int len;
+
+	if (!group || deny < 0) {
+		WARN("mfilter: missing %s", group ? "allow or deny" : "group");
+		return 1;
+	}
+
+	plen = strchr(group, '/');
+	if (plen)
+		*plen++ = 0;
+
+	if (inet_str2addr(group, &grp) || !is_multicast(&grp)) {
+		WARN("mfilter: Invalid multicast group: %s", group);
+		return 1;
+	}
+
+	len = inet_max_len(&grp);
+	if (plen) {
+		char *end;
+		long val = strtol(plen, &end, 10);
+
+		if (!*plen || *end || val < 1 || val > len) {
+			WARN("mfilter: Invalid group prefix length (1-%d): %s", len, plen);
+			return 1;
+		}
+		len = val;
+	}
+
+	if (proxy_filter(iif, &grp, len, deny)) {
+		WARN("mfilter: %s", strerror(errno));
+		return 1;
+	}
+	(void)rc;		/* only WARN() sets it */
+
+	return 0;
 }
 
 /* Classify so the user does not need debug logging to see the cause. */
@@ -352,7 +407,14 @@ static int conf_phyint(struct conf *conf, int enable, char *iif, const struct ph
  *    router-timeout <1-1024>
  *    topology-query <on|off>
  *    router-alert <on|off>
- *    phyint IFNAME <enable|disable> [mrdisc] [upstream|downstream] [proxy-querier] [ttl-threshold <1-255>] [query-interval <1-1024>]
+ *    proxy-limit <0-1000000>
+ *    phyint IFNAME <enable|disable> [mrdisc] [upstream|downstream] [proxy-querier] [ttl-threshold <1-255>] [QUERIER ...]
+ *
+ *    QUERIER: igmp-mrdisc, mld-mrdisc, igmp <on|off>, mld <on|off>, igmpv<1-3>, mldv<1-2>, and
+ *             query-interval <1-1024>, response-interval <1-1024>,
+ *             last-member-interval <1-1024>, robustness <2-10>,
+ *             each also with an igmp- or mld- prefix
+ *    mfilter  [from IFNAME] <allow|deny> group MCGROUP
  *    mgroup   from IFNAME [source ADDRESS] group MCGROUP
  *    mroute   from IFNAME source ADDRESS   group MCGROUP to IFNAME [IFNAME ...]
  *    include FILEPATTERN
@@ -385,9 +447,10 @@ int conf_parse(struct conf *conf, int do_vifs)
 		char *group  = NULL;
 		char *iif = NULL;
 		char *ttl = NULL;
-		char *interval = NULL;
+		int   deny = -1;
 		char *token;
 		int   timer;
+		int   ver;
 		glob_t gl;
 		size_t i;
 
@@ -402,6 +465,8 @@ int conf_parse(struct conf *conf, int do_vifs)
 					op = MGROUP; /* Compat */
 				} else if (match("mroute", token)) {
 					op = MROUTE;
+				} else if (match("mfilter", token)) {
+					op = MFILTER;
 				} else if (match("phyint", token)) {
 					op = PHYINT;
 					iif = pop_token(&line);
@@ -431,14 +496,27 @@ int conf_parse(struct conf *conf, int do_vifs)
 			} else if (match("group", token)) {
 				group = pop_token(&line);
 			} else if (match("to", token)) {
-				while ((oif[num] = pop_token(&line)))
-					num++;
+				while ((token = pop_token(&line))) {
+					if (num == (int)NELEMS(oif)) {
+						WARN("Too many outbound interfaces, max %zu", NELEMS(oif));
+						goto next;
+					}
+					oif[num++] = token;
+				}
+			} else if (match("allow", token)) {
+				deny = 0;
+			} else if (match("deny", token)) {
+				deny = 1;
 			} else if (match("enable", token)) {
 				enable = 1;
 			} else if (match("disable", token)) {
 				enable = 0;
 			} else if (match("mrdisc", token)) {
-				opt.mrdisc = 1;
+				opt.mrdisc = MRDISC_IGMP | MRDISC_MLD;
+			} else if (!strcmp(token, "igmp-mrdisc")) {
+				opt.mrdisc |= MRDISC_IGMP;
+			} else if (!strcmp(token, "mld-mrdisc")) {
+				opt.mrdisc |= MRDISC_MLD;
 			} else if (match("upstream", token)) {
 				opt.proxy = PROXY_UPSTREAM;
 			} else if (match("downstream", token)) {
@@ -447,12 +525,24 @@ int conf_parse(struct conf *conf, int do_vifs)
 				opt.proxy_querier = 1;
 			} else if (match("ttl-threshold", token)) {
 				ttl = pop_token(&line);
-			} else if (match("query-interval", token)) {
-				interval = pop_token(&line);
+			} else if (!strcmp(token, "igmp") || !strcmp(token, "mld")) {
+				char *arg = pop_token(&line);
+
+				if (arg && !strcmp(arg, "off"))
+					opt.qconf[token[0] == 'm'].off = 1;
+				else if (!arg || strcmp(arg, "on"))
+					WARN("phyint %s %s: expected on or off", iif ? iif : "", token);
+			} else if ((ver = version(token, "igmpv", 3))) {
+				opt.qconf[0].gen = ver;
+			} else if ((ver = version(token, "mldv", 2))) {
+				opt.qconf[1].gen = ver + 1;
+			} else if (proxy_conf_phyint(NULL, token, NULL)) {
+				if (proxy_conf_phyint(&opt, token, pop_token(&line)) < 0)
+					WARN("phyint %s %s: value out of range", iif ? iif : "", token);
 			}
 		}
 
-		if (iif && !iface_exist(iif)) {
+		if (iif && op != MFILTER && !iface_exist(iif)) {
 			switch (op) {
 			case MGROUP:
 				pending_add_mgroup(iif, source, group);
@@ -478,15 +568,6 @@ int conf_parse(struct conf *conf, int do_vifs)
 				opt.threshold = val;
 		}
 
-		if (interval) {
-			int val = atoi(interval);
-
-			if (val < 1 || val > 1024)
-				WARN("phyint %s query-interval %s out of range (1-1024)", iif ? iif : "", interval);
-			else
-				opt.query_interval = val;
-		}
-
 		switch (op) {
 		case EMPTY:
 			break;
@@ -501,15 +582,29 @@ int conf_parse(struct conf *conf, int do_vifs)
 				rc = -1;
 			break;
 
+		case MFILTER:
+			if (conf_mfilter(conf, iif, group, deny))
+				rc = -1;
+			break;
+
 		case PHYINT:
 			if (conf_phyint(conf, enable, iif, &opt))
 				rc = -1;
 			break;
 
 		case INCLUDE:
+			if (!include) {
+				WARN("include missing file pattern");
+				break;
+			}
+			if (conf->depth >= MAX_INCLUDE_DEPTH) {
+				WARN("include nested too deep, max %d, skipping %s", MAX_INCLUDE_DEPTH, include);
+				break;
+			}
+			memset(&gl, 0, sizeof(gl));
 			glob(include, 0, NULL, &gl);
 			for (i = 0; i < gl.gl_pathc; i++) {
-				struct conf inc = { .file = gl.gl_pathv[i] };
+				struct conf inc = { .file = gl.gl_pathv[i], .depth = conf->depth + 1 };
 
 				smclog(LOG_DEBUG, "Glob expansion to %s ...", gl.gl_pathv[i]);
 				if (conf_parse(&inc, do_vifs))

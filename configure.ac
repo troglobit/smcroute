@@ -2,7 +2,7 @@
 # Process this file with autoconf to produce a configure script.
 
 AC_PREREQ(2.61)
-AC_INIT([SMCRoute], [2.6.1-dev], [https://github.com/troglobit/smcroute/issues],
+AC_INIT([SMCRoute], [3.0.0-dev], [https://github.com/troglobit/smcroute/issues],
 	 [smcroute], [https://github.com/troglobit/smcroute/])
 AC_CONFIG_AUX_DIR(aux)
 AM_INIT_AUTOMAKE([1.11 foreign])
@@ -10,7 +10,7 @@ AM_SILENT_RULES([yes])
 
 AC_CONFIG_SRCDIR([src/smcrouted.c])
 AC_CONFIG_HEADERS([config.h])
-AC_CONFIG_FILES([Makefile man/Makefile src/Makefile test/Makefile smcroute.service])
+AC_CONFIG_FILES([Makefile man/Makefile src/Makefile test/Makefile smcroute.service smcroute@.service])
 AC_CANONICAL_HOST
 
 # Older versions of autoconf (<2.58) do not have AC_CONFIG_MACRO_DIR()
@@ -56,11 +56,11 @@ AC_CHECK_SIN_LEN()
 
 # Check user options
 AC_ARG_ENABLE([mrdisc],
-	AS_HELP_STRING([--enable-mrdisc], [enable IPv4 multicast router discovery]))
+	AS_HELP_STRING([--disable-mrdisc], [disable multicast router discovery, RFC 4286]))
 AC_ARG_ENABLE(test,
-        [AS_HELP_STRING([--enable-test], [enable tests, requries unshare, tshark, etc.])],
+        [AS_HELP_STRING([--disable-test], [disable tests, they require Linux, unshare, mtools, etc.])],
         [ac_enable_test="$enableval"],
-	[ac_enable_test="no"])
+	[ac_enable_test="auto"])
 AC_ARG_ENABLE([ipv6],
 	AS_HELP_STRING([--disable-ipv6], [disable IPv6 support]))
 AC_ARG_ENABLE([proxy],
@@ -68,6 +68,9 @@ AC_ARG_ENABLE([proxy],
 AC_ARG_WITH([libcap],
 	AS_HELP_STRING([--without-libcap], [disable libcap, -p USER:GROUP drop-privs support]),,
 	[with_libcap=auto])
+AC_ARG_WITH([group],
+	AS_HELP_STRING([--with-group=NAME], [Group of the IPC socket, default: group of the daemon]),
+	[group=$withval], [group=no])
 AC_ARG_WITH([systemd],
 	[AS_HELP_STRING([--with-systemd=DIR], [Directory for systemd service files])],,
 	[with_systemd=auto])
@@ -90,9 +93,9 @@ AC_CHECK_HEADERS([arpa/inet.h fcntl.h glob.h ifaddrs.h libutil.h limits.h linux/
 ])
 
 # Build w/ mrdisc support?
-AS_IF([test "x$enable_mrdisc" = "xyes"],
-    AC_DEFINE([ENABLE_MRDISC], 1, [Enable IPv4 multicast router discovery protocol]),
-    enable_mrdisc=no)
+AS_IF([test "x$enable_mrdisc" != "xno"], [
+    enable_mrdisc=yes
+    AC_DEFINE([ENABLE_MRDISC], 1, [Enable multicast router discovery, RFC 4286])])
 AM_CONDITIONAL([USE_MRDISC], [test "x$enable_mrdisc" = "xyes"])
 
 # Build w/ IGMP/MLD proxy support?
@@ -171,6 +174,7 @@ AC_CHECK_MROUTE()
 # If IPv6 is enabled we must probe the system some more
 AS_IF([test "x$enable_ipv6" != "xno"],
         AC_CHECK_MROUTE6())
+AM_CONDITIONAL([USE_IPV6], [test "x$enable_ipv6" != "xno"])
 
 # Only enable support for dropping root privileges if auto/yes && header exists
 AS_IF([test "x$with_libcap" != "xno" -a "x$ac_cv_header_sys_capability_h" = "xyes"], [
@@ -178,6 +182,9 @@ AS_IF([test "x$with_libcap" != "xno" -a "x$ac_cv_header_sys_capability_h" = "xye
 	AC_DEFINE([ENABLE_LIBCAP], [], [Define to enable support for libcap.])])
 AM_CONDITIONAL(USE_LIBCAP, [test "x$with_libcap" != "xno" -a "x$ac_cv_header_sys_capability_h" = "xyes"])
 
+# The tests need Linux network namespaces
+AS_IF([test "x$ac_enable_test" = "xauto"], [
+	AS_CASE([$host_os], [linux*], [ac_enable_test=yes], [ac_enable_test=no])])
 AM_CONDITIONAL([ENABLE_TEST], [test "x$ac_enable_test" != "xno"])
 
 # Mac OS does not (yet) support SOCK_CLOEXEC
@@ -233,6 +240,11 @@ AS_IF([test "x$ac_cv_header_sys_capability_h" = "xno"], [
 	])
 	with_libcap=no])
 
+AS_IF([test "x$group" = "xyes"], [
+	AC_MSG_ERROR([--with-group requires a group name])])
+AS_IF([test "x$group" != "xno"], [
+	AC_DEFINE_UNQUOTED(IPC_GROUP, "$group", [Group of the IPC socket])])
+
 # Workaround for as-of-yet unreleased runstatedir support, planned for
 # autoconf 2.70, which some major distros have backported.
 AS_IF([test -z "$runstatedir"], runstatedir="$localstatedir/run")
@@ -261,6 +273,7 @@ cat <<EOF
   MRDISC RFC4286.: $enable_mrdisc
   Proxy RFC4605..: $enable_proxy
   libcap.........: $with_libcap
+  IPC group......: $group
   systemd........: $with_systemd
   libsystemd.....: $with_libsystemd
   Unit tests.....: $ac_enable_test

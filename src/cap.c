@@ -33,8 +33,9 @@
 #include <grp.h>
 
 #include "log.h"
+#include "util.h"
 
-static const char *username = NULL;
+static char *username = NULL;
 
 
 static int whoami(const char *user, const char *group, uid_t *uid, gid_t *gid)
@@ -64,21 +65,23 @@ static int whoami(const char *user, const char *group, uid_t *uid, gid_t *gid)
 	}
 
 	/* Valid user */
-	username = user;
+	username = strdup(user);
+	if (!username)
+		return -1;
 
 	return 0;
 }
 
-static int setcaps(cap_value_t cv)
+static int setcaps(void)
 {
+	cap_value_t cap_list[] = { CAP_NET_ADMIN, CAP_NET_RAW };
 	int result;
 	cap_t caps = cap_get_proc();
-	cap_value_t cap_list = cv;
 
 	cap_clear(caps);
 
-	cap_set_flag(caps, CAP_PERMITTED, 1, &cap_list, CAP_SET);
-	cap_set_flag(caps, CAP_EFFECTIVE, 1, &cap_list, CAP_SET);
+	cap_set_flag(caps, CAP_PERMITTED, NELEMS(cap_list), cap_list, CAP_SET);
+	cap_set_flag(caps, CAP_EFFECTIVE, NELEMS(cap_list), cap_list, CAP_SET);
 	result = cap_set_proc(caps);
 
 	cap_free(caps);
@@ -87,9 +90,8 @@ static int setcaps(cap_value_t cv)
 }
 
 /*
- * Drop root privileges except capability CAP_NET_ADMIN. This capability
- * enables the thread (among other networking related things) to add and
- * remove multicast routes
+ * Drop root privileges except CAP_NET_ADMIN, to add and remove multicast
+ * routes, and CAP_NET_RAW, to set the IPv6 Router Alert option on reload
  */
 static int drop_root(const char *user, uid_t uid, gid_t gid)
 {
@@ -116,27 +118,31 @@ static int drop_root(const char *user, uid_t uid, gid_t gid)
 		return -1;
 	}
 
-	/* Clear all capabilities except CAP_NET_ADMIN */
-	if (setcaps(CAP_NET_ADMIN)) {
-		smclog(LOG_ERR, "Failed setting `CAP_NET_ADMIN`: %s", strerror(errno));
+	if (setcaps()) {
+		smclog(LOG_ERR, "Failed keeping CAP_NET_ADMIN and CAP_NET_RAW: %s", strerror(errno));
 		return -1;
 	}
 
 	/* Try to regain root UID, should not work at this point. */
-	if (setuid(0) == 0)
+	if (setuid(0) == 0) {
+		smclog(LOG_ERR, "Still able to regain root privileges");
 		return -1;
+	}
 
 	return 0;
 }
 
-void cap_drop_root(uid_t uid, gid_t gid)
+int cap_drop_root(uid_t uid, gid_t gid)
 {
-	if (username) {
-		if (drop_root(username, uid, gid) == -1)
-			smclog(LOG_WARNING, "Could not drop root privileges, continuing as root.");
-		else
-			smclog(LOG_INFO, "Root privileges dropped: Current UID %u, GID %u.", getuid(), getgid());
-	}
+	if (!username)
+		return 0;
+
+	if (drop_root(username, uid, gid) == -1)
+		return -1;
+
+	smclog(LOG_INFO, "Root privileges dropped: Current UID %u, GID %u.", getuid(), getgid());
+
+	return 0;
 }
 
 void cap_set_user(char *arg, uid_t *uid, gid_t *gid)

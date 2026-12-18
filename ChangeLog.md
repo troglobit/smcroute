@@ -3,40 +3,142 @@ ChangeLog
 
 All notable changes to the project are documented in this file.
 
-[UNRELEASED][]
+[3.0.0][UNRELEASED]
 -----------------------
+
+> [!IMPORTANT]
+> The IPC socket is now created with mode 0660, owned by root or by the
+> user and group from `-p USER:GROUP`.  To let, e.g., all `wheel` users
+> run `smcroutectl`, build with `configure --with-group=wheel`.
+>
+> With `-p USER`, `smcrouted` now exits if it cannot drop privileges, it
+> used to carry on as root.  It also exits, with code 69, when another
+> daemon holds the multicast routing sockets.
+>
+> The PID file and IPC socket have moved to a runtime directory named
+> after the identity: `/run/smcroute/pid` and `/run/smcroute/sock`, or
+> `/run/NAME/` with `-i NAME`.  Update anything that refers to the old
+> `/run/smcroute.pid` or `/run/smcroute.sock`.
+>
+> Multicast router discovery, the new IGMP/MLD proxy and the tests are
+> built by default.  Opt out with `--disable-mrdisc`, `--disable-proxy`
+> and `--disable-test`.
 
 ### Changes
 
-- A line in `smcroute.conf` ending in `\` continues on the next line
-- `router-alert off` sends queries without the IP Router Alert option,
-  for hosts that drop packets with IP options
-- Add IGMP/MLD proxying, RFC 4605: `phyint IFNAME upstream|downstream`
-  in `smcroute.conf`.  `smcrouted` acts as querier on the downstream
-  interfaces, tracks memberships per group and, for IGMPv3/MLDv2, per
-  source, and subscribes to them on the upstream interface.  Replaces
-  igmpproxy and mcproxy in most setups, with SSM through the proxy, and
-  can be combined with static routes
-- Add `smcroutectl show members`, also as JSON, listing the proxy
-  interfaces, elected queriers and learned memberships
+- Add support for IGMP/MLD proxying, according to [RFC4605][], a new
+  setting `phyint IFNAME upstream|downstream` in `smcroute.conf`.
+  `smcrouted` acts as querier on the downstream interfaces, tracks
+  memberships per group and, for IGMPv3/MLDv2, per source, and
+  subscribes to them on the upstream interface.  Replaces igmpproxy and
+  mcproxy in most setups, with SSM through the proxy, and can be
+  combined with static routes.  Use `configure --disable-proxy` to build
+  SMCRoute without this feature
+- Add `smcroutectl show members`, with JSON, listing proxy interfaces,
+  elected queriers and learned memberships
+- Add `smcroutectl show querier`, with JSON, the IGMP and MLD querier
+  state of each proxy downstream interface
+- `smcroutectl -j show routes` lists packets, bytes and wrong-if for
+  the routes in the kernel
+- `smcroutectl -j show interfaces` lists the `phyint` settings:
+  ttl-threshold, mrdisc, role, proxy-querier and the querier settings
+  for IGMP and MLD
 - Querier timers can be set in `smcroute.conf`: `global-query-interval`,
   `global-response-interval`, `global-last-member-interval`,
-  `robustness` and `router-timeout`, with `query-interval` per `phyint`
-- Proxy queries, RFC 4541: a `downstream` interface without an address
-  queries from 0.0.0.0 or ::, and `phyint IFNAME proxy-querier` forces
+  `robustness` and `router-timeout`.  The first four also per `phyint`,
+  as `query-interval`, `response-interval`, `last-member-interval` and
+  `robustness`, and per protocol with an `igmp-` or `mld-` prefix
+- `phyint IFNAME igmpv1|igmpv2|mldv1` sets the highest version to query
+  with on a downstream, for hosts that do not answer IGMPv3 or MLDv2
+  queries
+- `phyint IFNAME igmp-mrdisc` and `mld-mrdisc` enable multicast router
+  discovery for one protocol only
+- `phyint IFNAME igmp off` and `mld off` keep one protocol out of the
+  proxy on an interface
+- `router-alert off` sends queries without the IP Router Alert option,
+  for hosts that drop packets with IP options
+- A line in `smcroute.conf` ending in `\` continues on the next line
+- Proxy queries, [RFC4541][]: a `downstream` interface without an address
+  queries from 0.0.0.0 or ::, use `phyint IFNAME proxy-querier` to force
   it.  Such queries never win an election and stop when a real querier
   is heard.  Linux only
-- Topology query, RFC 4541: a general query when a port of a bridge
+- Topology query, [RFC4541][]: a general query when a port of a bridge
   starts forwarding, on the `downstream` that is the bridge or a VLAN
   interface on it.  `topology-query off` disables it.  Linux only
-- Add `smcroutectl show querier`, the IGMP and MLD querier state of
-  each proxy downstream interface, also as JSON
+- Add `mfilter [from IFNAME] allow|deny group GROUP[/LEN]` to keep
+  groups, e.g., SSDP, out of the IGMP/MLD proxy.  The longest matching
+  prefix decides
+- `proxy-limit NUM` sets how many memberships the IGMP/MLD proxy keeps,
+  4096 by default, 0 for no limit
+- `smcroute.service` limits `smcrouted`, and with it the `-e` script,
+  to the capabilities and address families it needs, and protects
+  kernel modules, kernel logs, the clock, host name and devices
+- New configure option `--with-group=NAME` sets the group of the IPC
+  socket, for the members of, e.g., `wheel` to run `smcroutectl`
+- `-p USER` keeps `CAP_NET_RAW` next to `CAP_NET_ADMIN`, for the IGMP
+  and MLD sockets of the proxy
+- The PID file and IPC socket are in the runtime directory `/run/NAME/`,
+  named after the identity and owned by the user from `-p USER`, so
+  they are removed at exit also after dropping root.  `smcroute.service`
+  lets systemd create and remove the directory
+- New template unit `smcroute@.service`, for more instances:
+  `smcroute@NAME.service` runs `smcrouted -i NAME`
+- `smcrouted` exits with code 69 when it gets no multicast routing
+  socket because another daemon holds them.  It used to carry on
+  without one.  With only the IPv4 or the IPv6 socket in use it logs
+  a warning and routes the other family, e.g., IPv4 next to `pim6sd`
 - The `-e` script is also called with `join` and `leave` for proxy
   memberships, with `$iface` and `$group` set
-- New configure option `--disable-proxy`
+- Multicast router discovery, RFC 4286, is built by default, also for
+  IPv6 and on the BSDs.  It now answers solicitations for IPv6 as well,
+  at most once a second, and sends a termination message when stopped.
+  Use `--disable-mrdisc` to build without it; `--enable-mrdisc` is
+  still accepted
+- The tests are built by default on Linux, `--disable-test` omits them.
+  `make check` first checks that the tools they need are installed.
+  They use `msend`, `mreceive` and `mprobe` from [mtools][] v3.3, the
+  same tools the kernel selftests use
 
 ### Fixes
 
+- IPv6 multicast routing was not set up when IPv4 multicast routing
+  was unavailable, e.g., on a kernel without `CONFIG_IP_MROUTE`
+- A `.conf` file with a `phyint` line was reported as a parse error,
+  and the `-e` script not run at startup, when the kernel had only IPv4
+  or only IPv6 multicast routing, e.g., FreeBSD with only `ip_mroute.ko`
+  loaded
+- On FreeBSD, with a `(*,G)` route in each direction between two
+  interfaces, the kernel entry moved to the outbound interface and back
+  for every packet.  The kernel loops routed packets back on the
+  outbound interface, which the fix for #143 took for a moved sender
+- The first multicast router advertisement after startup announced the
+  default interval, 20 sec, instead of the one set with `-m SEC`
+- More than about 1000 open sockets, e.g., from 20000 `mgroup` joins,
+  one socket holds 20, were not handled.  `smcrouted` raises its file
+  descriptor limit but waited for events with `select()`, which is
+  limited to descriptors below 1024.  It now uses `poll()`
+- An IPC message shorter than its header was not rejected
+- `smcrouted` was killed by `SIGPIPE` when an IPC client closed the
+  socket before reading the reply, e.g., `smcroutectl show` interrupted
+  with Ctrl-C.  Not when started by systemd, which ignores the signal
+- An `mroute` line in the `.conf` file with more than 32 outbound
+  interfaces is now a parse error
+- A `.conf` file that includes itself never finished loading, `include`
+  can now nest eight levels deep.  An `include` without a file pattern
+  is reported as a parse error
+- With `-p USER`, the supplementary groups of `USER` were not always
+  set
+- `smcrouted` waited for an IPC client to send its command, and to read
+  the reply, for as long as it stayed connected.  A client now gets one
+  second
+- With `-p USER`, `smcrouted` carried on as root when it failed to
+  drop its privileges.  It now exits with an error
+- The IPC socket got its permissions from the umask `smcrouted` was
+  started with.  It is now created with mode 0660, owned by root or by
+  the user and group from `-p USER:GROUP`
+- The `-e` script was not called at startup, only on reload, although
+  the man page says it is.  With `-p USER` it runs as `USER`, as on
+  reload
 - Fix #225: stack buffer overflow, and possible daemon crash, when
   adding a `(*,G)` multicast route with the maximum number (32) of
   outbound interfaces.  Also hardens the same code path against a
@@ -743,8 +845,11 @@ Initial public release by Carsten Schill.
 
 [mrdisc]:     https://github.com/troglobit/mrdisc
 [RFC4286]:    https://tools.ietf.org/html/rfc4286
-[UNRELEASED]: https://github.com/troglobit/smcroute/compare/2.6.1...HEAD
-[v2.6.1]:     https://github.com/troglobit/smcroute/compare/2.6.0...2.6.1
+[RFC4541]:    https://tools.ietf.org/html/rfc4541
+[RFC4605]:    https://tools.ietf.org/html/rfc4605
+[mtools]:     https://github.com/troglobit/mtools
+[UNRELEASED]: https://github.com/troglobit/smcroute/compare/2.6.0...HEAD
+[v3.0.0]:     https://github.com/troglobit/smcroute/compare/2.6.0...3.0.0
 [v2.6.0]:     https://github.com/troglobit/smcroute/compare/2.5.7...2.6.0
 [v2.5.7]:     https://github.com/troglobit/smcroute/compare/2.5.6...2.5.7
 [v2.5.6]:     https://github.com/troglobit/smcroute/compare/2.5.5...2.5.6

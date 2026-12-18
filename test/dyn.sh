@@ -40,27 +40,29 @@ echo "--------------------------------------------------------------------------
 echo "-----------------------------------------------------------------------------------"
 ../src/smcroutectl -pu "/tmp/$NM/sock" show routes
 
-collect a2 -c21 'dst 225.1.2.1 or dst 225.1.2.201 or dst ff2e::42 or dst ff2e::7f or dst 225.3.2.1 or dst ff04::114 or dst 225.3.3.1'
+print "Starting collectors on a2 ..."
+for group in 225.1.2.1 225.1.2.201 ff2e::42 ff2e::7f 225.3.2.1 ff04::114 225.3.3.1; do
+    sniff a2 $group
+done
 
 print "Starting emitter ..."
-ping    -c 3 -W 1 -I a1       -t 2 225.1.2.1   >/dev/null
-ping    -c 3 -W 1 -I a1       -t 2 225.1.2.201 >/dev/null
-ping -6 -c 3 -W 1 -I fc00::42 -t 2 ff2e::42    >/dev/null
-ping -6 -c 3 -W 1 -I fc00::42 -t 2 ff2e::7f    >/dev/null
-ping    -c 3 -W 1 -I a1       -t 2 225.3.2.1   >/dev/null
-ping -6 -c 3 -W 1 -I fc00::42 -t 2 ff04::114   >/dev/null
-ping    -c 3 -W 1 -I a1       -t 2 225.3.3.1   >/dev/null
+msend -q -c 3 -I a1       -t 2 -g 225.1.2.1
+msend -q -c 3 -I a1       -t 2 -g 225.1.2.201
+msend -q -c 3 -i fc00::42 -t 2 -g ff2e::42
+msend -q -c 3 -i fc00::42 -t 2 -g ff2e::7f
+msend -q -c 3 -I a1       -t 2 -g 225.3.2.1
+msend -q -c 3 -i fc00::42 -t 2 -g ff04::114
+msend -q -c 3 -I a1       -t 2 -g 225.3.3.1
 show_mroute
 
 print "Analyzing ..."
-lines1=$(tshark -r "/tmp/$NM/pcap" 2>/dev/null | grep 225.1.2.1   | tee "/tmp/$NM/result" | wc -l)
-lines2=$(tshark -r "/tmp/$NM/pcap" 2>/dev/null | grep 225.1.2.201 | tee "/tmp/$NM/result" | wc -l)
-lines3=$(tshark -r "/tmp/$NM/pcap" 2>/dev/null | grep ff2e::42    | tee "/tmp/$NM/result" | wc -l)
-lines4=$(tshark -r "/tmp/$NM/pcap" 2>/dev/null | grep ff2e::7f    | tee "/tmp/$NM/result" | wc -l)
-lines5=$(tshark -r "/tmp/$NM/pcap" 2>/dev/null | grep 225.3.2.1   | tee "/tmp/$NM/result" | wc -l)
-lines6=$(tshark -r "/tmp/$NM/pcap" 2>/dev/null | grep ff04::114   | tee "/tmp/$NM/result" | wc -l)
-lines7=$(tshark -r "/tmp/$NM/pcap" 2>/dev/null | grep 225.3.3.1   | tee "/tmp/$NM/result" | wc -l)
-cat "/tmp/$NM/result"
+lines1=$(heard a2 225.1.2.1)
+lines2=$(heard a2 225.1.2.201)
+lines3=$(heard a2 ff2e::42)
+lines4=$(heard a2 ff2e::7f)
+lines5=$(heard a2 225.3.2.1)
+lines6=$(heard a2 ff04::114)
+lines7=$(heard a2 225.3.3.1)
 echo " => $lines1 for 225.1.2.1,   expected >= 2"
 echo " => $lines2 for 225.1.2.201, expected >= 2"
 echo " => $lines3 for ff2e::42,    expected >= 2"

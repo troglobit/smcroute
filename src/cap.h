@@ -5,10 +5,10 @@
 #include "config.h"
 
 #ifdef ENABLE_LIBCAP
-void cap_drop_root (uid_t uid, gid_t gid);
+int  cap_drop_root (uid_t uid, gid_t gid);
 void cap_set_user  (char *arg, uid_t *uid, gid_t *gid);
 #else
-#define cap_drop_root(uid, gid)
+#define cap_drop_root(uid, gid)      0
 #define cap_set_user(arg, uid, gid)  warnx("Drop privs support not available.")
 #endif
 

@@ -21,33 +21,35 @@
 #define SMCROUTE_MRDISC_H_
 
 #include "config.h"
+#include <stddef.h>
+#include <stdint.h>
 #define MRDISC_INTERVAL_DEFAULT 20
 
+/* Message types, RFC 4286 §3, as offsets from the first of each family */
+#define MRD_IGMP	0x30
+#define MRD_ICMP6	151
+enum { ADVERT, SOLICIT, TERM };
+
+struct iface;
+
 #ifdef ENABLE_MRDISC
-int mrdisc_init       (int interval);
-int mrdisc_exit       (void);
+int  mrdisc_init       (int interval);
+void mrdisc_exit       (void);
 
-int mrdisc_register   (char *ifname, short vif);
-int mrdisc_deregister (              short vif);
+int  mrdisc_register   (struct iface *iface, int family);
+int  mrdisc_deregister (struct iface *iface, int family);
 
-int mrdisc_enable     (short vif);
-int mrdisc_disable    (short vif);
-
-void mrdisc_send      (        void *arg);
-void mrdisc_recv      (int sd, void *arg);
-
+void mrdisc_recv       (int ifindex, const uint8_t *buf, size_t len);
+void mrdisc_recv6      (int ifindex, const uint8_t *buf, size_t len);
 #else
-#define mrdisc_init(interval)
-#define mrdisc_exit()
+static inline int  mrdisc_init       (int interval)                    { (void)interval; return 0; }
+static inline void mrdisc_exit       (void)                            { }
 
-#define mrdisc_register(ifname, vif) 0
-#define mrdisc_deregister(vif)       0
+static inline int  mrdisc_register   (struct iface *iface, int family) { (void)iface; (void)family; return 0; }
+static inline int  mrdisc_deregister (struct iface *iface, int family) { (void)iface; (void)family; return 0; }
 
-#define mrdisc_enable(ifname)
-#define mrdisc_disable(ifname)       {}
-
-#define mrdisc_send(arg)
-#define mrdisc_recv(sd, arg)
+static inline void mrdisc_recv       (int ifindex, const uint8_t *buf, size_t len) { (void)ifindex; (void)buf; (void)len; }
+static inline void mrdisc_recv6      (int ifindex, const uint8_t *buf, size_t len) { (void)ifindex; (void)buf; (void)len; }
 #endif
 
 #endif /* SMCROUTE_MRDISC_H_ */

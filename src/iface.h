@@ -27,6 +27,20 @@
 #define PROXY_UPSTREAM   1
 #define PROXY_DOWNSTREAM 2
 
+#define MRDISC_IGMP      1
+#define MRDISC_MLD       2
+
+/* Querier settings of one address family on a phyint */
+enum { QC_QUERY_INTERVAL, QC_RESPONSE_INTERVAL, QC_LAST_MEMBER_INTERVAL, QC_ROBUSTNESS, QC_NUM };
+
+extern const char *qconf_name[QC_NUM];
+
+struct qconf {
+	uint16_t val[QC_NUM];		/* 0: global */
+	uint8_t  gen;			/* Highest IGMP version, MLD + 1, 0: 3 */
+	uint8_t  off;
+};
+
 struct iface {
 	TAILQ_ENTRY(iface) link;
 	int      unused;		/* set on reload/SIGHUP only */
@@ -38,12 +52,12 @@ struct iface {
 	short    flags;
 	vifi_t   vif;
 	mifi_t   mif;
-	uint8_t  mrdisc;		/* Enable multicast router discovery */
+	uint8_t  mrdisc;		/* Multicast router discovery, MRDISC_ flags */
 	uint8_t  threshold;		/* TTL threshold: 1-255, default: 1 */
 	uint8_t  proxy;			/* Configured PROXY_ role */
 	uint8_t  proxy_querier;		/* Query from 0.0.0.0 and :: */
 	uint8_t  brstate;		/* Last seen bridge port state */
-	uint16_t query_interval;	/* Querier interval, 0: global */
+	struct qconf qconf[2];		/* IPv4, IPv6 */
 };
 
 /* phyint options from smcroute.conf, copied into struct iface */
@@ -52,7 +66,7 @@ struct phyint {
 	uint8_t  threshold;
 	uint8_t  proxy;
 	uint8_t  proxy_querier;
-	uint16_t query_interval;
+	struct qconf qconf[2];
 };
 
 struct ifmatch {
@@ -75,6 +89,7 @@ struct iface *iface_find_by_inbound   (struct mroute *route);
 void          iface_match_init        (struct ifmatch *state);
 struct iface *iface_match_by_name     (const char *ifname, int reload, struct ifmatch *state);
 int           ifname_is_wildcard      (const char *ifname);
+int           ifname_match            (const char *pattern, const char *ifname);
 
 vifi_t        iface_get_vif           (int af_family, struct iface *iface);
 vifi_t        iface_match_vif_by_name (const char *ifname, struct ifmatch *state, struct iface **found);

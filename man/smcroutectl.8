@@ -8,7 +8,7 @@
 .Xr smcrouted 8
 .Sh SYNOPSIS
 .Nm smcroutectl
-.Op Fl bdptv
+.Op Fl bdjptv
 .Op Fl i Ar NAME
 .Op Fl u Ar FILE
 .Op Ar COMMAND
@@ -48,6 +48,11 @@ $ sudo smcroutectl -b <<-EOF
 .Ed
 .It Fl d
 Enable detailed output in show commands.
+.It Fl j
+JSON output in show commands.  Routes in the kernel list their packet
+and byte counters, interfaces their
+.Cm phyint
+settings.
 .It Fl i Ar NAME
 Connect to an
 .Nm smcrouted
@@ -228,6 +233,10 @@ lists the memberships learned on proxy downstream interfaces, with
 mode, remaining time and sources, and with
 .Fl d
 also the proxy interfaces and the elected IGMP and MLD querier on each.
+With
+.Fl j
+each membership also has its uptime and the last host to report it, and
+each source its own remaining time and uptime.
 .Cm querier
 lists the IGMP and MLD querier of each proxy downstream interface:
 state, up when querying from the interface address and proxy when
@@ -247,6 +256,30 @@ activated on the next configuration reload.  Can be combined with the
 option to get details for each multicast route.
 .It Nm version
 Show program version and support information.
+.El
+.Sh FILES
+.Bl -tag -width /var/run/smcroute/sock -compact
+.It Pa /var/run/smcroute/sock
+Default IPC socket of
+.Nm smcrouted ,
+or
+.Pa /var/run/NAME/sock
+with
+.Fl i Ar NAME .
+The
+.Pa /var/run
+part is set at build time.
+.El
+.Sh COMPATIBILITY
+Options and commands from older releases that still work.  Use the
+current form in new scripts.
+.Bl -tag -width "restart" -offset indent
+.It Fl I Ar NAME
+Now
+.Fl i Ar NAME .
+.It Cm restart
+Now
+.Cm reload .
 .El
 .Sh SEE ALSO
 .Xr smcrouted 8 ,
