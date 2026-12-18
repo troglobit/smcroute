@@ -7,6 +7,7 @@
 . "$(dirname "$0")/lib.sh"
 
 ../src/smcrouted -h | grep -q -- "-p USER" || SKIP "smcrouted built without libcap"
+command -v setpriv >/dev/null || SKIP "setpriv missing"
 sock=$(../src/smcrouted -i rundir -h | awk '/rundir\/sock/ { print $NF }')
 dir=$(dirname "$sock")
 run=$(dirname "$dir")
@@ -22,10 +23,12 @@ else
     mkdir -p "$run"
 fi
 
+# E.g., distcheck, with the prefix in a home directory
+setpriv --reuid="$(id -u nobody)" --regid="$(id -g nobody)" --clear-groups test -x "$run" \
+    || SKIP "nobody cannot reach $run"
+
 ip link set lo up
 touch "/tmp/$NM/conf"
-
-command -v setpriv >/dev/null || SKIP "setpriv missing"
 
 # Like smcroute.service, without CAP_DAC_OVERRIDE
 print "Starting smcrouted -i rundir -p nobody ..."
