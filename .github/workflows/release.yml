@@ -4,6 +4,8 @@ on:
   push:
     tags:
       - '[0-9]+.[0-9]+.[0-9]+'
+      - '[0-9]+.[0-9]+.[0-9]+-rc*'
+      - '[0-9]+.[0-9]+.[0-9]+-beta*'
 
 jobs:
   release:
@@ -42,5 +44,6 @@ jobs:
       - uses: ncipollo/release-action@v1
         with:
           name: SMCRoute v${{ github.ref_name }}
+          prerelease: ${{ contains(github.ref_name, '-') }}
           bodyFile: "release.md"
           artifacts: "artifacts/*"
