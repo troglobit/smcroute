@@ -135,6 +135,10 @@ All notable changes to the project are documented in this file.
   is reported as a parse error
 - With `-p USER`, the supplementary groups of `USER` were not always
   set
+- `smcroutectl` exited with 0 for some commands `smcrouted` rejected,
+  e.g., `join` of an address that is not a multicast group, or `add`
+  with an outbound interface that cannot be used.  `remove` of a route
+  that does not exist replied with a debug message
 - `smcrouted` waited for an IPC client to send its command, and to read
   the reply, for as long as it stayed connected.  A client now gets one
   second

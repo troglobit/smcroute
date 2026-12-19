@@ -109,7 +109,7 @@ static int do_mroute(struct ipc_msg *msg)
 		strlcpy(grp, msg->argv[pos++], sizeof(grp));
 		is_range(grp);
 		if (inet_str2addr(grp, &ss) || !is_multicast(&ss)) {
-			smclog(LOG_DEBUG, "mroute: invalid multicast group: %s", grp);
+			smclog(LOG_WARNING, "mroute: invalid multicast group: %s", grp);
 			return 1;
 		}
 

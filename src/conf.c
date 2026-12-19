@@ -67,7 +67,7 @@
 		       conf->lineno, ##args);				\
 	else								\
 		smclog(LOG_WARNING, "ipc: " fmt, ##args);		\
-	if (conf_vrfy)							\
+	if (conf_vrfy || !conf)						\
 		rc++;							\
 	} while (0)
 
@@ -152,12 +152,12 @@ int conf_mgroup(struct conf *conf, int cmd, char *iif, char *source, char *group
 
 	if (!iif || !group) {
 		errno = EINVAL;
-		return 1;
+		return CONF_INVALID;
 	}
 	if (mixed_family(source, group)) {
 		WARN("join: Source %s is not the same address family as the group", source);
 		errno = EAFNOSUPPORT;
-		return conf_vrfy || !conf;
+		goto invalid;
 	}
 	if (conf && !iface_exist(iif))
 		return conf_vrfy ? 0 : pending_add_mgroup(iif, source, group);
@@ -165,7 +165,7 @@ int conf_mgroup(struct conf *conf, int cmd, char *iif, char *source, char *group
 	grp_len = is_range(group);
 	if (inet_str2addr(group, &grp) || !is_multicast(&grp)) {
 		WARN("join: Invalid multicast group: %s", group);
-		goto done;
+		goto invalid;
 	}
 	family = grp.ss_family;
 
@@ -177,7 +177,7 @@ int conf_mgroup(struct conf *conf, int cmd, char *iif, char *source, char *group
 	len_max = 32;
 	if (grp_len < 0 || grp_len > len_max) {
 		WARN("join: Invalid group prefix length (0-%d): %d", len_max, grp_len);
-		goto done;
+		goto invalid;
 	}
 	if (!grp_len)
 		grp_len = len_max;
@@ -186,12 +186,12 @@ int conf_mgroup(struct conf *conf, int cmd, char *iif, char *source, char *group
 		src_len = is_range(source);
 		if (src_len < 0 || src_len > len_max) {
 			WARN("join: Invalid source prefix length (0-%d): %d", len_max, src_len);
-			goto done;
+			goto invalid;
 		}
 
 		if (inet_str2addr(source, &src)) {
 			WARN("join: Invalid multicast source: %s", source);
-			goto done;
+			goto invalid;
 		}
 	} else
 		inet_anyaddr(family, &src);
@@ -203,8 +203,10 @@ int conf_mgroup(struct conf *conf, int cmd, char *iif, char *source, char *group
 			mroute_ensure_vif(iif);
 		rc = mcgroup_action(cmd, iif, &src, src_len, &grp, grp_len);
 	}
-done:
 	return rc;
+
+invalid:
+	return conf ? rc : CONF_INVALID;
 }
 
 static int conf_mfilter(struct conf *conf, char *iif, char *group, int deny)
@@ -273,12 +275,12 @@ int conf_mroute(struct conf *conf, int cmd, char *iif, char *source, char *group
 
 	if (!iif || !group) {
 		errno = EINVAL;
-		return 1;
+		return CONF_INVALID;
 	}
 	if (mixed_family(source, group)) {
 		WARN("mroute: Source %s is not the same address family as the group", source);
 		errno = EAFNOSUPPORT;
-		return conf_vrfy || !conf;
+		goto invalid;
 	}
 	if (conf && !iface_exist(iif))
 		return conf_vrfy ? 0 : pending_add_mroute(iif, source, group, oif, num);
@@ -286,7 +288,7 @@ int conf_mroute(struct conf *conf, int cmd, char *iif, char *source, char *group
 	mroute.len = is_range(group);
 	if (inet_str2addr(group, &mroute.group) || !is_multicast(&mroute.group)) {
 		WARN("mroute: Invalid multicast group: %s", group);
-		goto done;
+		goto invalid;
 	}
 	family = mroute.group.ss_family;
 
@@ -298,7 +300,7 @@ int conf_mroute(struct conf *conf, int cmd, char *iif, char *source, char *group
 		len_max = 32;
 	if (mroute.len < 0 || mroute.len > len_max) {
 		WARN("mroute: Invalid multicast group prefix length, %d", mroute.len);
-		goto done;
+		goto invalid;
 	}
 	if (!mroute.len)
 		mroute.len = len_max;
@@ -307,12 +309,12 @@ int conf_mroute(struct conf *conf, int cmd, char *iif, char *source, char *group
 		mroute.src_len = is_range(source);
 		if (mroute.src_len < 0 || mroute.src_len > len_max) {
 			WARN("mroute: invalid prefix length: %d", mroute.src_len);
-			goto done;
+			goto invalid;
 		}
 
 		if (inet_str2addr(source, &mroute.source)) {
 			WARN("mroute: Invalid source address: %s", source);
-			goto done;
+			goto invalid;
 		}
 	} else {
 		inet_anyaddr(family, &mroute.source);
@@ -337,6 +339,8 @@ int conf_mroute(struct conf *conf, int cmd, char *iif, char *source, char *group
 		mroute.inbound = vif;
 
 		for (int i = 0; i < num; i++) {
+			int matched = 0;
+
 			iface_match_init(&state_out);
 
 			DEBUG("mroute: checking for %s ...", oif[i]);
@@ -354,14 +358,18 @@ int conf_mroute(struct conf *conf, int cmd, char *iif, char *source, char *group
 
 				/* Use configured TTL threshold for the output phyint */
 				mroute.ttl[vif] = iface->threshold;
+				matched = 1;
 			}
-			if (!state_out.match_count) {
+			if (!state_out.match_count || (!conf && !matched)) {
 				int defer = cmd && !conf_vrfy && !iface_exist(oif[i]);
 
 				if (defer)
 					oif_unresolved = 1;
-				else
+				else {
 					WARN_UNUSABLE_PHYINT("outbound", oif[i]);
+					if (!conf)
+						return 1;
+				}
 			}
 		}
 
@@ -390,8 +398,10 @@ int conf_mroute(struct conf *conf, int cmd, char *iif, char *source, char *group
 		pending_add_mroute(iif, source, group, oif, num);
 	}
 
-done:
 	return rc;
+
+invalid:
+	return conf ? rc : CONF_INVALID;
 }
 
 static int conf_phyint(struct conf *conf, int enable, char *iif, const struct phyint *opt)
