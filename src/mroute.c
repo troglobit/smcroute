@@ -680,6 +680,10 @@ int mroute_del_route(struct mroute *route)
 	} else {
 		conf = conf_find(route);
 		if (!conf) {
+			char group[INET_ADDRSTR_LEN];
+
+			smclog(LOG_WARNING, "No configured route for group %s on inbound VIF %u",
+			       inet_addr2str(&route->group, group, sizeof(group)), route->inbound);
 			errno = ENOENT;
 			return -1;
 		}

@@ -116,8 +116,10 @@ static void ipc_read(int sd)
 				return;
 			}
 
+			log_message[0] = 0;
+			errno = 0;
 			if (msg_do(sd, msg)) {
-				if (EINVAL == errno)
+				if (!log_message[0])
 					smclog(LOG_WARNING, "Unknown or malformed IPC message '%c' from client.", msg->cmd);
 				errno = 0;
 				ipc_send(sd, log_message, strlen(log_message) + 1);

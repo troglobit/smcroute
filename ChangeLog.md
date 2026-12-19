@@ -128,6 +128,8 @@ All notable changes to the project are documented in this file.
   is reported as a parse error
 - With `-p USER`, the supplementary groups of `USER` were not always
   set
+- `smcroutectl` reports rejected commands as failures.  A route can
+  still use available outbound interfaces while waiting for a missing one
 - `smcrouted` waited for an IPC client to send its command, and to read
   the reply, for as long as it stayed connected.  A client now gets one
   second
