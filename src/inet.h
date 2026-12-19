@@ -71,6 +71,8 @@ uint16_t             inet_cksum     (const void *buf, size_t len);
 const char          *inet_addr2str  (inet_addr_t *addr, char *str, size_t len);
 int                  inet_str2addr  (const char *str, inet_addr_t *addr);
 
+int                  inet_parse_prefix(const char *text, inet_addr_t *addr, int *len);
+
 int                  is_multicast   (inet_addr_t *addr);
 int                  is_anyaddr     (inet_addr_t *addr);
 int                  is_linklocal_mcast(inet_addr_t *addr);

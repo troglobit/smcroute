@@ -229,6 +229,37 @@ int inet_str2addr(const char *str, inet_addr_t *addr)
 	return 0;
 }
 
+/* Parse without modifying the text, which may be queued for a later retry. */
+int inet_parse_prefix(const char *text, inet_addr_t *addr, int *len)
+{
+	char host[INET_ADDRSTR_LEN];
+	size_t n = strcspn(text, "/");
+	int prefix = 0;
+
+	if (n >= sizeof(host))
+		return -1;
+	memcpy(host, text, n);
+	host[n] = 0;
+	if (inet_str2addr(host, addr))
+		return -1;
+
+	if (text[n]) {
+		const char *p = text + n + 1;
+
+		if (!*p)
+			return -1;
+		for (; *p; p++) {
+			if (*p < '0' || *p > '9')
+				return -1;
+			prefix = 10 * prefix + (*p - '0');
+			if (prefix > inet_max_len(addr))
+				return -1;
+		}
+	}
+	*len = text[n] ? prefix : inet_max_len(addr);
+	return 0;
+}
+
 int is_multicast(inet_addr_t *addr)
 {
 	struct sockaddr_in *sin = (struct sockaddr_in *)addr;
