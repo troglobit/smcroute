@@ -156,6 +156,7 @@ int conf_mgroup(struct conf *conf, int cmd, char *iif, char *source, char *group
 	}
 	if (mixed_family(source, group)) {
 		WARN("join: Source %s is not the same address family as the group", source);
+		errno = EAFNOSUPPORT;
 		return conf_vrfy || !conf;
 	}
 	if (conf && !iface_exist(iif))
@@ -276,6 +277,7 @@ int conf_mroute(struct conf *conf, int cmd, char *iif, char *source, char *group
 	}
 	if (mixed_family(source, group)) {
 		WARN("mroute: Source %s is not the same address family as the group", source);
+		errno = EAFNOSUPPORT;
 		return conf_vrfy || !conf;
 	}
 	if (conf && !iface_exist(iif))

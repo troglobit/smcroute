@@ -24,14 +24,14 @@ verify()
 }
 
 for op in mroute mgroup; do
-    suffix=""
-    [ "$op" = mroute ] && suffix=" to a2"
-    for iface in a1 future0; do
-        verify 78 "$op from $iface source 10.0.0.9 group ff2e::42$suffix"
-        verify 78 "$op from $iface source 2001:db8::9 group 232.1.2.3$suffix"
-        verify 0 "$op from $iface source 10.0.0.9 group 232.1.2.3$suffix"
-        verify 0 "$op from $iface source 2001:db8::9 group ff2e::42$suffix"
-    done
+	suffix=""
+	[ "$op" = mroute ] && suffix=" to a2"
+	for iface in a1 future0; do
+		verify 78 "$op from $iface source 10.0.0.9 group ff2e::42$suffix"
+		verify 78 "$op from $iface source 2001:db8::9 group 232.1.2.3$suffix"
+		verify 0 "$op from $iface source 10.0.0.9 group 232.1.2.3$suffix"
+		verify 0 "$op from $iface source 2001:db8::9 group ff2e::42$suffix"
+	done
 done
 
 verify 0
@@ -43,12 +43,20 @@ ctl()
 	timeout 5 ../src/smcroutectl -pu "$sock" "$@"
 }
 
-ctl add a1 10.0.0.9 ff2e::42 a2 || :
-ctl join a1 2001:db8::9 232.1.2.3 || :
+reject()
+{
+	rc=0
+	ctl "$@" > "/tmp/$NM/reply" 2>&1 || rc=$?
+	[ "$rc" -eq 1 ] || FAIL "Expected rejection, got $rc for $*"
+	grep -Fq 'not the same address family' "/tmp/$NM/reply" || FAIL "Missing diagnostic for $*"
+}
+
+reject add a1 10.0.0.9 ff2e::42 a2
+reject join a1 2001:db8::9 232.1.2.3
 ctl show > "/tmp/$NM/routes" || FAIL "Cannot read routes"
 ctl show groups > "/tmp/$NM/groups" || FAIL "Cannot read groups"
 if grep -Eq 'ff2e::42|232[.]1[.]2[.]3' "/tmp/$NM/routes" "/tmp/$NM/groups"; then
-    FAIL "Mixed-family entry was installed"
+	FAIL "Mixed-family entry was installed"
 fi
 
 OK
