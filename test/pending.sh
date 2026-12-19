@@ -21,6 +21,7 @@ cat <<EOF > "/tmp/$NM/conf"
 mroute from a1 group 225.1.2.3 to a2
 mroute from a2 group 225.7.8.9 to a3
 mgroup from a1 group 225.4.5.6
+mgroup from a1 group 10.1.2.3
 EOF
 cat "/tmp/$NM/conf"
 

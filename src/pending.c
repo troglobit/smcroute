@@ -16,7 +16,8 @@
  *      kernel link/address event.  For each entry whose every named
  *      iface is now present and `IFF_MULTICAST`-capable, drain replays
  *      the directive via conf_mroute()/conf_mgroup() (with conf=NULL,
- *      i.e. the IPC entry point) and drops the entry on success.
+ *      i.e. the IPC entry point).  Drop completed or permanently invalid
+ *      entries and keep transient failures for the next event.
  *
  * This substrate is intentionally reusable for future dynamic-routing
  * features — e.g., the IGMP/MLD proxying TODO in doc/TODO.md would
@@ -287,11 +288,12 @@ void pending_drain(void)
 		else
 			rc = conf_mgroup(NULL, 1, p->iif, p->source, p->group);
 
-		if (rc)
+		if (rc && rc != CONF_INVALID)
 			continue;
 
-		smclog(LOG_NOTICE, "Activated pending %s from %s group %s",
-		       kind_name(p->kind), p->iif, p->group);
+		if (!rc)
+			smclog(LOG_NOTICE, "Activated pending %s from %s group %s",
+			       kind_name(p->kind), p->iif, p->group);
 		TAILQ_REMOVE(&pending_list, p, link);
 		pending_free(p);
 	}

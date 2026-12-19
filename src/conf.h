@@ -18,6 +18,9 @@ struct conf {
 
 extern int conf_vrfy;
 
+/* Permanent directive error: replay cannot succeed after an interface change. */
+#define CONF_INVALID (-2)
+
 int conf_mgroup (struct conf *conf, int cmd, char *iif, char *source, char *group);
 int conf_mroute (struct conf *conf, int cmd, char *iif, char *source, char *group, char *oif[], int num);
 int conf_parse  (struct conf *conf, int do_vifs);
