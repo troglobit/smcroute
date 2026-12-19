@@ -44,32 +44,23 @@
 #include "util.h"
 
 
-#define DEBUG(fmt, args...) do {					\
+#define CONF_LOG(level, fmt, args...) do {				\
 	if (conf)							\
-		smclog(LOG_DEBUG, "%s line %zu: " fmt, conf->file,	\
+		smclog(level, "%s line %zu: " fmt, conf->file,		\
 		       conf->lineno, ##args);				\
 	else								\
-		smclog(LOG_DEBUG, "ipc: " fmt, ##args);			\
-	} while (0)
-#define INFO(fmt, args...) do {						\
-	if (conf)							\
-		smclog(LOG_INFO, "%s line %zu: " fmt, conf->file,	\
-			conf->lineno, ##args);				\
-	else								\
-		smclog(LOG_INFO, "ipc: " fmt, ##args);			\
-	} while (0)
+		smclog(level, "ipc: " fmt, ##args);			\
+} while (0)
+
+#define DEBUG(fmt, args...) CONF_LOG(LOG_DEBUG, fmt, ##args)
+#define INFO(fmt, args...)  CONF_LOG(LOG_INFO, fmt, ##args)
+#define WARN(fmt, args...) do {						\
+	CONF_LOG(LOG_WARNING, fmt, ##args);				\
+	if (conf_vrfy)							\
+		rc = 1;							\
+} while (0)
 
 #define MAX_INCLUDE_DEPTH 8
-
-#define WARN(fmt, args...) do {						\
-	if (conf)							\
-		smclog(LOG_WARNING, "%s line %zu: " fmt, conf->file,	\
-		       conf->lineno, ##args);				\
-	else								\
-		smclog(LOG_WARNING, "ipc: " fmt, ##args);		\
-	if (conf_vrfy)							\
-		rc++;							\
-	} while (0)
 
 /* Used only for verifying .conf files */
 static int conf_vrfy_vif;
@@ -130,63 +121,50 @@ static int version(const char *token, const char *proto, int max)
 	return token[len] - '0';
 }
 
+static int parse_source_group(struct conf *conf, const char *op, const char *source, const char *group,
+			      inet_addr_t *src, int *src_len, inet_addr_t *grp, int *grp_len)
+{
+	if (inet_parse_prefix(group, grp, grp_len) || !is_multicast(grp)) {
+		CONF_LOG(LOG_WARNING, "%s: Invalid multicast group: %s", op, group);
+		return -1;
+	}
+	if (!source) {
+		inet_anyaddr(grp->ss_family, src);
+		*src_len = inet_max_len(grp);
+	} else if (inet_parse_prefix(source, src, src_len)) {
+		CONF_LOG(LOG_WARNING, "%s: Invalid source: %s", op, source);
+		return -1;
+	}
+	return 0;
+}
+
 int conf_mgroup(struct conf *conf, int cmd, char *iif, char *source, char *group)
 {
 	inet_addr_t src = { 0 }, grp = { 0 };
-	int src_len = 0;
-	int grp_len = 0;
-	int len_max;
-	int family;
-	int rc = 0;
+	uint64_t sources, groups;
+	int src_len, grp_len;
 
 	if (!iif || !group) {
 		errno = EINVAL;
 		return 1;
 	}
+	if (parse_source_group(conf, "join", source, group, &src, &src_len, &grp, &grp_len))
+		return conf_vrfy || !conf;
 
-	grp_len = is_range(group);
-	if (inet_str2addr(group, &grp) || !is_multicast(&grp)) {
-		WARN("join: Invalid multicast group: %s", group);
-		goto done;
+	sources = inet_prefix_count(inet_max_len(&src), src_len);
+	groups = inet_prefix_count(inet_max_len(&grp), grp_len);
+	if (!sources || !groups || sources * groups > INET_RANGE_MAX) {
+		CONF_LOG(LOG_WARNING, "join: Range (%s,%s) too wide, max %u combinations per interface",
+			 source ? source : "*", group, INET_RANGE_MAX);
+		return conf_vrfy || !conf;
 	}
-	family = grp.ss_family;
-
-#ifdef HAVE_IPV6_MULTICAST_HOST
-	if (family == AF_INET6)
-		len_max = 128;
-	else
-#endif
-	len_max = 32;
-	if (grp_len < 0 || grp_len > len_max) {
-		WARN("join: Invalid group prefix length (0-%d): %d", len_max, grp_len);
-		goto done;
-	}
-	if (!grp_len)
-		grp_len = len_max;
-
-	if (source) {
-		src_len = is_range(source);
-		if (src_len < 0 || src_len > len_max) {
-			WARN("join: Invalid source prefix length (0-%d): %d", len_max, src_len);
-			goto done;
-		}
-
-		if (inet_str2addr(source, &src)) {
-			WARN("join: Invalid multicast source: %s", source);
-			goto done;
-		}
-	} else
-		inet_anyaddr(family, &src);
-	if (!src_len)
-		src_len = len_max;
-
-	if (!conf_vrfy) {
-		if (cmd)
-			mroute_ensure_vif(iif);
-		rc = mcgroup_action(cmd, iif, &src, src_len, &grp, grp_len);
-	}
-done:
-	return rc;
+	if (conf_vrfy)
+		return 0;
+	if (conf && !iface_exist(iif))
+		return pending_add_mgroup(iif, source, group);
+	if (cmd)
+		mroute_ensure_vif(iif);
+	return mcgroup_action(cmd, iif, &src, src_len, &grp, grp_len);
 }
 
 static int conf_mfilter(struct conf *conf, char *iif, char *group, int deny)
@@ -248,7 +226,7 @@ int conf_mroute(struct conf *conf, int cmd, char *iif, char *source, char *group
 	struct mroute mroute = { 0 };
 	struct iface *iface_in, *iface;
 	int oif_unresolved = 0;
-	int len_max;
+	int src_len, grp_len;
 	int family;
 	int rc = 0;
 	int vif;
@@ -257,44 +235,16 @@ int conf_mroute(struct conf *conf, int cmd, char *iif, char *source, char *group
 		errno = EINVAL;
 		return 1;
 	}
+	if (parse_source_group(conf, "mroute", source, group, &mroute.source, &src_len,
+			       &mroute.group, &grp_len))
+		return conf_vrfy || !conf;
+	if (conf && !iface_exist(iif))
+		return conf_vrfy ? 0 : pending_add_mroute(iif, source, group, oif, num);
 
-	mroute.len = is_range(group);
-	if (inet_str2addr(group, &mroute.group) || !is_multicast(&mroute.group)) {
-		WARN("mroute: Invalid multicast group: %s", group);
-		goto done;
-	}
+	/* Preserve the historical host-length default for /0 route rules. */
+	mroute.len = grp_len ? grp_len : inet_max_len(&mroute.group);
+	mroute.src_len = src_len ? src_len : inet_max_len(&mroute.source);
 	family = mroute.group.ss_family;
-
-#ifdef HAVE_IPV6_MULTICAST_HOST
-	if (family == AF_INET6)
-		len_max = 128;
-	else
-#endif
-		len_max = 32;
-	if (mroute.len < 0 || mroute.len > len_max) {
-		WARN("mroute: Invalid multicast group prefix length, %d", mroute.len);
-		goto done;
-	}
-	if (!mroute.len)
-		mroute.len = len_max;
-
-	if (source) {
-		mroute.src_len = is_range(source);
-		if (mroute.src_len < 0 || mroute.src_len > len_max) {
-			WARN("mroute: invalid prefix length: %d", mroute.src_len);
-			goto done;
-		}
-
-		if (inet_str2addr(source, &mroute.source)) {
-			WARN("mroute: Invalid source address: %s", source);
-			goto done;
-		}
-	} else {
-		inet_anyaddr(family, &mroute.source);
-		mroute.src_len = 0;
-	}
-	if (!mroute.src_len)
-		mroute.src_len = len_max;
 
 	if (!conf_vrfy && cmd) {
 		mroute_ensure_vif(iif);
@@ -365,7 +315,6 @@ int conf_mroute(struct conf *conf, int cmd, char *iif, char *source, char *group
 		pending_add_mroute(iif, source, group, oif, num);
 	}
 
-done:
 	return rc;
 }
 
@@ -542,20 +491,8 @@ int conf_parse(struct conf *conf, int do_vifs)
 			}
 		}
 
-		if (iif && op != MFILTER && !iface_exist(iif)) {
-			switch (op) {
-			case MGROUP:
-				pending_add_mgroup(iif, source, group);
-				break;
-
-			case MROUTE:
-				pending_add_mroute(iif, source, group, oif, num);
-				break;
-
-			default:
-				WARN("phyint %s does not exist (yet?) on this system", iif);
-				break;
-			}
+		if (op == PHYINT && iif && !iface_exist(iif)) {
+			WARN("phyint %s does not exist (yet?) on this system", iif);
 			goto next;
 		}
 
@@ -607,9 +544,12 @@ int conf_parse(struct conf *conf, int do_vifs)
 				struct conf inc = { .file = gl.gl_pathv[i], .depth = conf->depth + 1 };
 
 				smclog(LOG_DEBUG, "Glob expansion to %s ...", gl.gl_pathv[i]);
-				if (conf_parse(&inc, do_vifs))
+				if (conf_parse(&inc, do_vifs)) {
+					if (conf_vrfy)
+						rc = 1;
 					smclog(LOG_WARNING, "Failed reading %s: %s",
 					       gl.gl_pathv[i], strerror(errno));
+				}
 			}
 			globfree(&gl);
 			break;

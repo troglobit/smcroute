@@ -302,7 +302,11 @@ Join a multicast group, with optional prefix length, on a given inbound
 interface (IIF).  The source address is optional, but if given a source
 specific (SSM) join is performed.  Every
 .Cm /LEN
-is translated to as many sources and groups as specified.  To attempt to
+is translated to as many sources and groups as specified.
+The product of the source and group counts may be at most 4096 per
+directive on each matched interface.  An omitted source counts as one.
+This limit applies only to group memberships.
+To attempt to
 overcome (configured) kernel limitations,
 .Nm smcrouted
 probes the amount of joins available per socket.  When the socket has

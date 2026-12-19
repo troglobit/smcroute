@@ -46,8 +46,6 @@ FILE *tempfile(void);
 char *fparseln(FILE *fp, size_t *size, size_t *lineno, const char str[3], int flags);
 #endif
 
-int is_range(char *arg);
-
 inline static char *chomp(char *str)
 {
 	char *p;

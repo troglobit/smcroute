@@ -31,6 +31,12 @@ TESTS             += rundir.sh
 TESTS             += script.sh
 TESTS             += vlan.sh
 TESTS             += vrfy.sh
+TESTS             += membership-range.sh
+EXTRA_DIST        += membership-range.sh
+TESTS             += inet-prefix
+check_PROGRAMS    += inet-prefix
+inet_prefix_CPPFLAGS = -I$(top_srcdir)/src
+inet_prefix_LDADD    = $(top_builddir)/src/smcrouted-inet.$(OBJEXT)
 TESTS             += wrongvif.sh
 
 # These verify IPv6 as well as IPv4

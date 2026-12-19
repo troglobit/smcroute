@@ -40,44 +40,20 @@ extern volatile sig_atomic_t running;
 extern volatile sig_atomic_t reloading;
 
 
-/*
- * Check for prefix length, only applicable for (*,G) routes
- */
-int is_range(char *arg)
-{
-	char *ptr;
-
-	ptr = strchr(arg, '/');
-	if (ptr) {
-		*ptr++ = 0;
-		return atoi(ptr);
-	}
-
-	return 0;
-}
-
 static int do_mgroup(struct ipc_msg *msg)
 {
-	char source[INET_ADDRSTR_LEN + 5] = { 0 };
-	char group[INET_ADDRSTR_LEN + 5] = { 0 };
-	char *ifname = msg->argv[0];
-
-	if (msg->count < 2) {
+	if (msg->count < 2 || msg->count > 3) {
 		errno = EINVAL;
 		return -1;
 	}
-	if (msg->count == 3) {
-		strlcpy(source, msg->argv[1], sizeof(source));
-		strlcpy(group, msg->argv[2], sizeof(group));
-	} else
-		strlcpy(group, msg->argv[1], sizeof(group));
 
-	return conf_mgroup(NULL, msg->cmd == 'j' ? 1 : 0, ifname, source[0] ? source : NULL, group);
+	return conf_mgroup(NULL, msg->cmd == 'j', msg->argv[0],
+			   msg->count == 3 ? msg->argv[1] : NULL, msg->argv[msg->count - 1]);
 }
 
 static int do_mroute(struct ipc_msg *msg)
 {
-	char src[INET_ADDRSTR_LEN + 5];
+	int prefix;
 	char *ifname, *source, *group;
 	char *out[MAX_MC_VIFS];
 	inet_addr_t ss;
@@ -91,28 +67,18 @@ static int do_mroute(struct ipc_msg *msg)
 
 	ifname = msg->argv[pos++];
 
-	strlcpy(src, msg->argv[pos++], sizeof(src));
-	is_range(src);
-	if (inet_str2addr(src, &ss)) {
-		smclog(LOG_ERR, "mroute: invalid source/group address: %s", src);
+	if (inet_parse_prefix(msg->argv[pos++], &ss, &prefix)) {
+		smclog(LOG_WARNING, "mroute: invalid source/group address: %s", msg->argv[1]);
 		return 1;
 	}
 
 	if (!is_multicast(&ss)) {
-		char grp[INET_ADDRSTR_LEN + 5];
-
 		if (pos >= msg->count) {
 			errno = EINVAL;
 			return 1;
 		}
 
-		strlcpy(grp, msg->argv[pos++], sizeof(grp));
-		is_range(grp);
-		if (inet_str2addr(grp, &ss) || !is_multicast(&ss)) {
-			smclog(LOG_DEBUG, "mroute: invalid multicast group: %s", grp);
-			return 1;
-		}
-
+		pos++;
 		source = msg->argv[1];
 		group  = msg->argv[2];
 	} else {

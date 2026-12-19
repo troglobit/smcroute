@@ -312,6 +312,7 @@ int mcgroup_action(int cmd, const char *ifname, inet_addr_t *source, int src_len
 	char src[INET_ADDRSTR_LEN] = "*", grp[INET_ADDRSTR_LEN];
 	struct mcgroup *mcg;
 	struct ifmatch state;
+	struct inet_iter sources, groups;
 	int rc = 0;
 	int sd;
 
@@ -349,19 +350,26 @@ int mcgroup_action(int cmd, const char *ifname, inet_addr_t *source, int src_len
 		mcg->src_len = src_len;
 		mcg->group   = *group;
 		mcg->len     = len;
-
-		TAILQ_INSERT_TAIL(&conf_list, mcg, link);
 	}
+
+	if (inet_iter_init(&sources, &mcg->source, mcg->src_len) ||
+	    inet_iter_init(&groups, &mcg->group, mcg->len)) {
+		smclog(LOG_WARNING, "Cannot %s (%s,%s) on %s: %s",
+		       cmd ? "join" : "leave", src, grp, ifname, strerror(errno));
+		if (cmd)
+			free(mcg);
+		return 1;
+	}
+	if (cmd)
+		TAILQ_INSERT_TAIL(&conf_list, mcg, link);
 
 	iface_match_init(&state);
 	while ((mcg->iface = match_valid_iface(ifname, &state))) {
-		struct inet_iter siter;
+		struct inet_iter siter = sources;
 
-		inet_iter_init(&siter, &mcg->source, mcg->src_len);
 		while (inet_iterator(&siter, &mcg->source)) {
-			struct inet_iter giter;
+			struct inet_iter giter = groups;
 
-			inet_iter_init(&giter, &mcg->group, mcg->len);
 			while (inet_iterator(&giter, &mcg->group)) {
 				if (!cmd) {
 					struct mcgroup *kmcg;
@@ -380,17 +388,24 @@ int mcgroup_action(int cmd, const char *ifname, inet_addr_t *source, int src_len
 					smclog(LOG_ERR, "Failed %s (%s,%s) on %s: %s",
 					       cmd ? "joining" : "leaving",
 					       src, grp, ifname, strerror(errno));
-					continue;
+					rc++;
+					break;
 				}
 
 				if (kern_join_leave(sd, cmd, mcg)) {
 					if (cmd) {
-						switch (errno) {
+						int error = errno;
+
+						free_mc_sock(sd);
+						errno = error;
+						switch (error) {
 						case EADDRINUSE:
 							 /* Already joined, ignore */
 							continue;
 
 						case ENOBUFS:
+							if (max_groups <= 1)
+								break;
 							smclog(LOG_WARNING, "Out of groups on socket "
 							       "adjusting max_groups %d.", max_groups);
 							/*

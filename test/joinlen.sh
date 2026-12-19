@@ -62,6 +62,15 @@ mgroup from a2 group 225.3.2.250/24
 EOF
 cat "/tmp/$NM/conf"
 
+for prefix in 116 115; do
+    echo "mgroup from a1 group ff2e::/$prefix" > "/tmp/$NM/prefix.conf"
+    rc=0
+    ../src/smcrouted -N -F "/tmp/$NM/prefix.conf" -l info || rc=$?
+    expected=0
+    [ "$prefix" = 115 ] && expected=78
+    [ "$rc" -eq "$expected" ] || FAIL "Unexpected verify status $rc for /$prefix"
+done
+
 print "Starting smcrouted ..."
 ../src/smcrouted -f "/tmp/$NM/conf" -n -N -P "/tmp/$NM/pid" -l debug -u "/tmp/$NM/sock" &
 sleep 1
