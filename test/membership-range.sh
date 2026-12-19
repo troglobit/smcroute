@@ -29,5 +29,7 @@ verify 78 "mgroup from a1 source 10.0.0.0/23 group 232.1.0.0/24"
 verify 78 "mgroup from future0 group 225.0.0.0/15"
 verify 0 "mgroup from future0 group 225.0.0.0/16"
 verify 0 "mroute from a1 group 225.0.0.0/8 to a2"
+printf '%s\n' "mgroup from a1 group 225.0.0.0/15" > "/tmp/$NM/included"
+verify 78 "include /tmp/$NM/included"
 
 OK

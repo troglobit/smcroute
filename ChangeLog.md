@@ -124,6 +124,7 @@ All notable changes to the project are documented in this file.
 - `smcrouted` was killed by `SIGPIPE` when an IPC client closed the
   socket before reading the reply, e.g., `smcroutectl show` interrupted
   with Ctrl-C.  Not when started by systemd, which ignores the signal
+- `smcrouted -F` did not fail on errors in an `include`d file
 - A `join` or `mgroup` with a wide prefix, e.g., `ff2e::/64`, joined
   the wrong number of groups, and one as wide as `225.0.0.0/12` kept
   `smcrouted` busy for minutes.  A join is now limited to 65536 source

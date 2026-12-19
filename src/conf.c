@@ -588,9 +588,11 @@ int conf_parse(struct conf *conf, int do_vifs)
 				struct conf inc = { .file = gl.gl_pathv[i], .depth = conf->depth + 1 };
 
 				smclog(LOG_DEBUG, "Glob expansion to %s ...", gl.gl_pathv[i]);
-				if (conf_parse(&inc, do_vifs))
+				if (conf_parse(&inc, do_vifs)) {
 					smclog(LOG_WARNING, "Failed reading %s: %s",
 					       gl.gl_pathv[i], strerror(errno));
+					rc = -1;
+				}
 			}
 			globfree(&gl);
 			break;
