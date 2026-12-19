@@ -67,7 +67,7 @@
 		       conf->lineno, ##args);				\
 	else								\
 		smclog(LOG_WARNING, "ipc: " fmt, ##args);		\
-	if (conf_vrfy)							\
+	if (conf_vrfy || !conf)							\
 		rc++;							\
 	} while (0)
 
@@ -312,6 +312,8 @@ int conf_mroute(struct conf *conf, int cmd, char *iif, char *source, char *group
 		mroute.inbound = vif;
 
 		for (int i = 0; i < num; i++) {
+			int matched = 0;
+
 			iface_match_init(&state_out);
 
 			DEBUG("mroute: checking for %s ...", oif[i]);
@@ -329,14 +331,18 @@ int conf_mroute(struct conf *conf, int cmd, char *iif, char *source, char *group
 
 				/* Use configured TTL threshold for the output phyint */
 				mroute.ttl[vif] = iface->threshold;
+				matched = 1;
 			}
-			if (!state_out.match_count) {
-				int defer = cmd && !conf_vrfy && !iface_exist(oif[i]);
+			if (!matched) {
+				int defer = conf && cmd && !conf_vrfy && !iface_exist(oif[i]);
 
 				if (defer)
 					oif_unresolved = 1;
-				else
+				else {
 					WARN_UNUSABLE_PHYINT("outbound", oif[i]);
+					if (!conf)
+						return 1;
+				}
 			}
 		}
 
