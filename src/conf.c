@@ -133,6 +133,7 @@ static int version(const char *token, const char *proto, int max)
 int conf_mgroup(struct conf *conf, int cmd, char *iif, char *source, char *group)
 {
 	inet_addr_t src = { 0 }, grp = { 0 };
+	uint64_t sources, groups;
 	int src_len, grp_len;
 	int rc = 0;
 
@@ -163,6 +164,15 @@ int conf_mgroup(struct conf *conf, int cmd, char *iif, char *source, char *group
 	} else {
 		inet_anyaddr(grp.ss_family, &src);
 		src_len = inet_max_len(&grp);
+	}
+
+	sources = inet_prefix_count(inet_max_len(&src), src_len);
+	groups = inet_prefix_count(inet_max_len(&grp), grp_len);
+	if (!sources || !groups || sources * groups > INET_RANGE_MAX) {
+		WARN("join: Range (%s,%s) too wide, max %u combinations per interface",
+		     source ? source : "*", group, INET_RANGE_MAX);
+		errno = ERANGE;
+		goto invalid;
 	}
 
 	if (conf_vrfy)

@@ -303,22 +303,38 @@ int is_linklocal_mcast(inet_addr_t *addr)
 	return (ntohl(sin->sin_addr.s_addr) & 0xffffff00) == 0xe0000000;
 }
 
+/*
+ * Number of addresses in a /len prefix of a len_max-bit address.
+ * Returns INET_RANGE_MAX + 1 for anything wider and 0 if @len is out
+ * of range; callers refuse both.  The shift below is guarded, so it is
+ * always defined.
+ */
+uint64_t inet_prefix_count(int len_max, int len)
+{
+	if (len < 1 || len > len_max)
+		return 0;
+
+	if (len_max - len > INET_RANGE_SHIFT)
+		return INET_RANGE_MAX + 1;
+
+	return (uint64_t)1 << (len_max - len);
+}
+
 int inet_iter_init(struct inet_iter *iter, inet_addr_t *addr, int len)
 {
-	int max_len;
+	uint64_t count;
 
 	if (!iter)
 		return errno = EINVAL;
 
-#ifdef HAVE_IPV6_MULTICAST_HOST
-	if (addr->ss_family == AF_INET6)
-		max_len = 128;
-	else
-#endif
-	max_len = 32;
-	if (len < 0 || len > max_len) {
+	count = inet_prefix_count(inet_max_len(addr), len);
+	if (!count) {
 		iter->num = 0;
 		return errno = EINVAL;
+	}
+	if (count > INET_RANGE_MAX) {
+		iter->num = 0;
+		return errno = ERANGE;
 	}
 
 	if (inet_netaddr(addr, len, &iter->addr)) {
@@ -327,7 +343,7 @@ int inet_iter_init(struct inet_iter *iter, inet_addr_t *addr, int len)
 	}
 	iter->orig = *addr;
 	iter->len  = len;
-	iter->num  = 1 << (max_len - len);
+	iter->num  = (uint32_t)count;
 
 	return 0;
 }
@@ -338,8 +354,9 @@ int inet_iterator(struct inet_iter *iter, inet_addr_t *addr)
 		errno = EINVAL;
 		return 0;
 	}
-	if (iter->num-- == 0)
+	if (!iter->num)
 		return 0;
+	iter->num--;
 
 	*addr = iter->addr;		/* prepared already */
 

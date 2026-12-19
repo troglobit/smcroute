@@ -1,11 +1,14 @@
+AUTOMAKE_OPTIONS   = subdir-objects
 EXTRA_DIST         = address-family.sh adv.sh basic.sh batch.sh bridge.sh busy.sh contin.sh deps.sh drop.sh dyn.sh expire.sh filter.sh freebsd.sh gre.sh ipv6.sh
 EXTRA_DIST        += include.sh ipc.sh isolated.sh join.sh joinlen.sh json.sh lib.sh
-EXTRA_DIST        += leave.sh limit.sh lost.sh multi.sh mem.sh mrcache.sh mrdisc.sh overlap.sh pending.sh
+EXTRA_DIST        += leave.sh limit.sh lost.sh mem.sh membership-range.sh multi.sh mrcache.sh mrdisc.sh overlap.sh pending.sh
 EXTRA_DIST        += poison.sh proxy.sh proxy4.sh protocol.sh proxyq.sh querier.sh reload.sh reload6.sh rundir.sh script.sh timers.sh topo.sh upstream.sh vlan.sh vrfy.sh wrongvif.sh
 EXTRA_DIST        += batch-client.sh
 CLEANFILES         = *~ *.trs *.log
 check_SCRIPTS      = check-deps
-check_PROGRAMS     = mrthold
+check_PROGRAMS     = inet-prefix mrthold
+inet_prefix_SOURCES  = inet-prefix.c ../src/inet.c
+inet_prefix_CPPFLAGS = -I$(top_srcdir)/src
 TEST_EXTENSIONS    = .sh
 TESTS_ENVIRONMENT  = unshare -mrun --map-auto
 if USE_PROXY
@@ -13,7 +16,8 @@ PROXY              = 1
 endif
 AM_TESTS_ENVIRONMENT = PROXY=$(PROXY); export PROXY;
 
-TESTS              = adv.sh
+TESTS              = inet-prefix
+TESTS             += adv.sh
 TESTS             += basic.sh
 TESTS             += batch-client.sh
 TESTS             += bridge.sh
@@ -25,6 +29,7 @@ TESTS             += isolated.sh
 TESTS             += json.sh
 TESTS             += lost.sh
 TESTS             += mem.sh
+TESTS             += membership-range.sh
 TESTS             += multi.sh
 TESTS             += overlap.sh
 TESTS             += pending.sh

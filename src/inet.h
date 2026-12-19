@@ -24,6 +24,7 @@
 
 #include <assert.h>
 #include <errno.h>
+#include <stdint.h>
 #include <string.h>
 #include <arpa/inet.h>		/* inet_ntop() */
 #include <netinet/in.h>
@@ -54,6 +55,10 @@ struct inet_iter {
 	uint32_t    num;
 };
 
+/* Maximum source/group combinations per joined interface and directive. */
+#define INET_RANGE_SHIFT 16
+#define INET_RANGE_MAX  (1U << INET_RANGE_SHIFT)	/* 65536 */
+
 void                 inet_addr_set  (inet_addr_t *addr, const struct in_addr *ina);
 struct in_addr      *inet_addr_get  (inet_addr_t *addr);
 
@@ -77,6 +82,7 @@ int                  is_multicast   (inet_addr_t *addr);
 int                  is_anyaddr     (inet_addr_t *addr);
 int                  is_linklocal_mcast(inet_addr_t *addr);
 
+uint64_t             inet_prefix_count(int len_max, int len);
 int                  inet_iter_init (struct inet_iter *iter, inet_addr_t *addr, int len);
 int                  inet_iterator  (struct inet_iter *iter, inet_addr_t *addr);
 
