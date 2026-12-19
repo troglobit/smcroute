@@ -121,6 +121,8 @@ All notable changes to the project are documented in this file.
 - `smcrouted` was killed by `SIGPIPE` when an IPC client closed the
   socket before reading the reply, e.g., `smcroutectl show` interrupted
   with Ctrl-C.  Not when started by systemd, which ignores the signal
+- Reject routes and group memberships that mix IPv4 and IPv6 addresses,
+  including rules for interfaces that have not appeared yet
 - An `mroute` line in the `.conf` file with more than 32 outbound
   interfaces is now a parse error
 - A `.conf` file that includes itself never finished loading, `include`
