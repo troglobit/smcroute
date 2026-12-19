@@ -270,6 +270,12 @@ ssize_t kern_recv(int sd, void *buf, size_t len, struct kern_rx *rx)
 	if (num < 0)
 		return -1;
 
+	/* The packet parsers require a complete datagram. */
+	if (msgh.msg_flags & MSG_TRUNC) {
+		errno = EMSGSIZE;
+		return -1;
+	}
+
 	for (cmsg = CMSG_FIRSTHDR(&msgh); cmsg; cmsg = CMSG_NXTHDR(&msgh, cmsg)) {
 #ifdef IP_PKTINFO
 		if (cmsg->cmsg_level == IPPROTO_IP && cmsg->cmsg_type == IP_PKTINFO) {

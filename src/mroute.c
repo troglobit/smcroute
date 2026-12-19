@@ -82,6 +82,8 @@ static void handle_nocache4(int sd, void *arg)
 	(void)arg;
 	result = kern_recv(sd, tmp, sizeof(tmp), &rx);
 	if (result < 0) {
+		if (errno == EMSGSIZE)
+			return;
 		smclog(LOG_WARNING, "Failed reading IGMP message from kernel: %s", strerror(errno));
 		return;
 	}
@@ -722,6 +724,8 @@ static void handle_nocache6(int sd, void *arg)
 	(void)arg;
 	result = kern_recv(sd, tmp, sizeof(tmp), &rx);
 	if (result < 0) {
+		if (errno == EMSGSIZE)
+			return;
 		smclog(LOG_INFO, "Failed reading MLD message from kernel: %s", strerror(errno));
 		return;
 	}
