@@ -2,6 +2,7 @@ EXTRA_DIST         = adv.sh basic.sh batch.sh bridge.sh busy.sh contin.sh deps.s
 EXTRA_DIST        += include.sh ipc.sh isolated.sh join.sh joinlen.sh json.sh lib.sh
 EXTRA_DIST        += leave.sh limit.sh lost.sh multi.sh mem.sh mrcache.sh mrdisc.sh overlap.sh pending.sh
 EXTRA_DIST        += poison.sh proxy.sh proxy4.sh protocol.sh proxyq.sh querier.sh reload.sh reload6.sh rundir.sh script.sh timers.sh topo.sh upstream.sh vlan.sh vrfy.sh wrongvif.sh
+EXTRA_DIST        += batch-client.sh
 CLEANFILES         = *~ *.trs *.log
 check_SCRIPTS      = check-deps
 check_PROGRAMS     = mrthold
@@ -15,7 +16,6 @@ AM_TESTS_ENVIRONMENT = PROXY=$(PROXY); export PROXY;
 TESTS              = adv.sh
 TESTS             += basic.sh
 TESTS             += batch-client.sh
-EXTRA_DIST        += batch-client.sh
 TESTS             += bridge.sh
 TESTS             += contin.sh
 TESTS             += drop.sh
