@@ -2,7 +2,7 @@ AUTOMAKE_OPTIONS     = subdir-objects
 
 sbin_PROGRAMS	     = smcrouted smcroutectl
 smcrouted_SOURCES    = smcrouted.c conf.c conf.h ifevent.h mroute.c mroute.h \
-		       iface.c iface.h inet.c inet.h ipc.c ipc.h kern.c kern.h \
+		       iface.c iface.h inet.c inet.h ipc.c ipc.h kern.c kern.h kern_recv.c \
 		       log.c log.h mcgroup.c mcgroup.h msg.c msg.h	   \
 		       notify.c notify.h pending.c pending.h pidfile.c	   \
 		       queue.h script.c script.h show.h socket.c socket.h  \
