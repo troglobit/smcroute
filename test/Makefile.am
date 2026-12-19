@@ -37,6 +37,8 @@ TESTS             += wrongvif.sh
 if USE_IPV6
 TESTS             += batch.sh
 TESTS             += busy.sh
+TESTS             += address-family.sh
+EXTRA_DIST        += address-family.sh
 TESTS             += dyn.sh
 TESTS             += expire.sh
 TESTS             += include.sh
