@@ -168,7 +168,10 @@ int proxy_filter(const char *ifname, inet_addr_t *group, int len, int deny)
 
 	if (ifname)
 		strlcpy(f->ifname, ifname, sizeof(f->ifname));
-	f->group = inet_netaddr(group, len);
+	if (inet_netaddr(group, len, &f->group)) {
+		free(f);
+		return -1;
+	}
 	f->len   = len;
 	f->deny  = deny;
 	TAILQ_INSERT_TAIL(&filter_list, f, link);
@@ -189,8 +192,7 @@ static int allowed(struct iface *iface, inet_addr_t *group)
 		if (f->ifname[0] && !ifname_match(f->ifname, iface->ifname))
 			continue;
 
-		net = inet_netaddr(group, f->len);
-		if (inet_addr_cmp(&net, &f->group))
+		if (inet_netaddr(group, f->len, &net) || inet_addr_cmp(&net, &f->group))
 			continue;
 
 		if (best && f->len < best->len)

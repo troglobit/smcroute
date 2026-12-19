@@ -191,7 +191,10 @@ and need to be propagated to
 .It Nm join Ar IIF [SOURCE[/LEN]] GROUP[/LEN]
 Join a multicast group, with an optional prefix length, on the given
 (inbound) interface.  The source address is optional, but if given a
-source specific (SSM) join is performed.  Note, joining groups is only
+source specific (SSM) join is performed.
+A join or leave accepts up to 4096 source/group combinations per
+interface.  An omitted source counts as one.
+Note, joining groups is only
 ever necessary on the inbound interface, never on the outbound.  Unless,
 two-way routing the same group.
 .Pp
