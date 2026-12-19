@@ -118,6 +118,8 @@ jobs:
           ./autogen.sh
           ./configure
           make -j3
+          make -C test kern-recv
+          ./test/kern-recv
           ./src/smcrouted -h
           ./src/smcroutectl -h
       - name: Smoke test

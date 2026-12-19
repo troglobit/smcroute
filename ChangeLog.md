@@ -111,6 +111,8 @@ All notable changes to the project are documented in this file.
   interfaces, the kernel entry moved to the outbound interface and back
   for every packet.  The kernel loops routed packets back on the
   outbound interface, which the fix for #143 took for a moved sender
+- Receive complete IGMP and MLD datagrams on jumbo-MTU links and discard
+  truncated packets before parsing them
 - The first multicast router advertisement after startup announced the
   default interval, 20 sec, instead of the one set with `-m SEC`
 - More than about 1000 open sockets, e.g., from 20000 `mgroup` joins,

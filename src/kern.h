@@ -27,6 +27,9 @@ struct mroute_stats {
 	unsigned long ms_wrong_if;
 };
 
+/* Maximum IPv4 packet or ordinary IPv6 payload length. */
+#define KERN_PACKET_MAX UINT16_MAX
+
 /* Ancillary data of a packet from one of the mrouted sockets */
 struct kern_rx {
 	int         ifindex;	/* ingress interface, 0 if unknown */
