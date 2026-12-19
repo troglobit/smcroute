@@ -388,17 +388,24 @@ int mcgroup_action(int cmd, const char *ifname, inet_addr_t *source, int src_len
 					smclog(LOG_ERR, "Failed %s (%s,%s) on %s: %s",
 					       cmd ? "joining" : "leaving",
 					       src, grp, ifname, strerror(errno));
-					continue;
+					rc++;
+					break;
 				}
 
 				if (kern_join_leave(sd, cmd, mcg)) {
 					if (cmd) {
-						switch (errno) {
+						int error = errno;
+
+						free_mc_sock(sd);
+						errno = error;
+						switch (error) {
 						case EADDRINUSE:
 							 /* Already joined, ignore */
 							continue;
 
 						case ENOBUFS:
+							if (max_groups <= 1)
+								break;
 							smclog(LOG_WARNING, "Out of groups on socket "
 							       "adjusting max_groups %d.", max_groups);
 							/*
