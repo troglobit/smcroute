@@ -130,6 +130,17 @@ static int version(const char *token, const char *proto, int max)
 	return token[len] - '0';
 }
 
+/* inet_str2addr() selects IPv6 for colon-delimited addresses.  Check
+ * before splitting off prefixes so deferred rules retain their text. */
+static int mixed_family(const char *source, const char *group)
+{
+	if (!source)
+		return 0;
+
+	return (memchr(source, ':', strcspn(source, "/")) != NULL) !=
+	       (memchr(group, ':', strcspn(group, "/")) != NULL);
+}
+
 int conf_mgroup(struct conf *conf, int cmd, char *iif, char *source, char *group)
 {
 	inet_addr_t src = { 0 }, grp = { 0 };
@@ -143,6 +154,13 @@ int conf_mgroup(struct conf *conf, int cmd, char *iif, char *source, char *group
 		errno = EINVAL;
 		return 1;
 	}
+	if (mixed_family(source, group)) {
+		WARN("join: Source %s is not the same address family as the group", source);
+		errno = EAFNOSUPPORT;
+		return conf_vrfy || !conf;
+	}
+	if (conf && !iface_exist(iif))
+		return conf_vrfy ? 0 : pending_add_mgroup(iif, source, group);
 
 	grp_len = is_range(group);
 	if (inet_str2addr(group, &grp) || !is_multicast(&grp)) {
@@ -257,6 +275,13 @@ int conf_mroute(struct conf *conf, int cmd, char *iif, char *source, char *group
 		errno = EINVAL;
 		return 1;
 	}
+	if (mixed_family(source, group)) {
+		WARN("mroute: Source %s is not the same address family as the group", source);
+		errno = EAFNOSUPPORT;
+		return conf_vrfy || !conf;
+	}
+	if (conf && !iface_exist(iif))
+		return conf_vrfy ? 0 : pending_add_mroute(iif, source, group, oif, num);
 
 	mroute.len = is_range(group);
 	if (inet_str2addr(group, &mroute.group) || !is_multicast(&mroute.group)) {
@@ -542,20 +567,8 @@ int conf_parse(struct conf *conf, int do_vifs)
 			}
 		}
 
-		if (iif && op != MFILTER && !iface_exist(iif)) {
-			switch (op) {
-			case MGROUP:
-				pending_add_mgroup(iif, source, group);
-				break;
-
-			case MROUTE:
-				pending_add_mroute(iif, source, group, oif, num);
-				break;
-
-			default:
-				WARN("phyint %s does not exist (yet?) on this system", iif);
-				break;
-			}
+		if (op == PHYINT && iif && !iface_exist(iif)) {
+			WARN("phyint %s does not exist (yet?) on this system", iif);
 			goto next;
 		}
 
