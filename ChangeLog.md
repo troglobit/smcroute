@@ -117,6 +117,7 @@ All notable changes to the project are documented in this file.
   one socket holds 20, were not handled.  `smcrouted` raises its file
   descriptor limit but waited for events with `select()`, which is
   limited to descriptors below 1024.  It now uses `poll()`
+- Batch mode in `smcroutectl` now continues past an empty command
 - An IPC message shorter than its header was not rejected
 - `smcrouted` was killed by `SIGPIPE` when an IPC client closed the
   socket before reading the reply, e.g., `smcroutectl show` interrupted

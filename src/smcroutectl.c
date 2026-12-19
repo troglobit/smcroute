@@ -485,7 +485,7 @@ static int batch(void)
 		int num = 0;
 
 		ptr = chomp(line);
-		if (ptr[0] == '#')
+		if (!ptr || ptr[0] == '#')
 			continue;
 
 		while (num < 9 && (token = strsep(&ptr, " \t")))
