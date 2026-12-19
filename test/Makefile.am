@@ -14,6 +14,8 @@ AM_TESTS_ENVIRONMENT = PROXY=$(PROXY); export PROXY;
 
 TESTS              = adv.sh
 TESTS             += basic.sh
+TESTS             += batch-client.sh
+EXTRA_DIST        += batch-client.sh
 TESTS             += bridge.sh
 TESTS             += contin.sh
 TESTS             += drop.sh
