@@ -352,25 +352,21 @@ static int is_exact_match(struct mroute *rule, struct mroute *cand)
 int is_match(struct mroute *rule, struct mroute *cand)
 {
 	inet_addr_t a, b;
-	int rc = 0;
 
-	if (rule->group.ss_family != cand->group.ss_family)
+	if (rule->group.ss_family != cand->group.ss_family || rule->inbound != cand->inbound)
 		return 0;
-	if (rule->inbound != cand->inbound)
-		return rc;
 
-	a = inet_netaddr(&rule->group, rule->len);
-	b = inet_netaddr(&cand->group, rule->len);
-
-	rc = !inet_addr_cmp(&a, &b);
+	if (inet_netaddr(&rule->group, rule->len, &a) ||
+	    inet_netaddr(&cand->group, rule->len, &b) || inet_addr_cmp(&a, &b))
+		return 0;
 	if (is_anyaddr(&rule->source))
-		return rc;
+		return 1;
 
-	a = inet_netaddr(&rule->source, rule->src_len);
-	b = inet_netaddr(&cand->source, rule->src_len);
-	rc &= !inet_addr_cmp(&a, &b);
+	if (inet_netaddr(&rule->source, rule->src_len, &a) ||
+	    inet_netaddr(&cand->source, rule->src_len, &b))
+		return 0;
 
-	return rc;
+	return !inet_addr_cmp(&a, &b);
 }
 
 static int is_ssm(struct mroute *route)

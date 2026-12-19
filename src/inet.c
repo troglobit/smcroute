@@ -90,25 +90,21 @@ void inet_anyaddr(sa_family_t family, inet_addr_t *addr)
 	sin->sin_addr.s_addr = htonl(INADDR_ANY);
 }
 
-inet_addr_t inet_netaddr(inet_addr_t *addr, int len)
+int inet_netaddr(inet_addr_t *addr, int len, inet_addr_t *net)
 {
-	inet_addr_t net = *addr;
+	int max_len = inet_max_len(addr);
 	uint32_t bits;
-	int max_len;
 
-	assert(addr);
-#ifdef HAVE_IPV6_MULTICAST_HOST
-	if (addr->ss_family == AF_INET6)
-		max_len = 128;
-	else
-#endif
-		max_len = 32;
-	assert(len > 0 && len <= max_len);
+	if (len < 1 || len > max_len) {
+		errno = EINVAL;
+		return -1;
+	}
+	*net = *addr;
 	bits = max_len - len;
 
 #ifdef HAVE_IPV6_MULTICAST_HOST
 	if (addr->ss_family == AF_INET6) {
-		struct sockaddr_in6 *sin6 = inet_addr6_get(&net);
+		struct sockaddr_in6 *sin6 = inet_addr6_get(net);
 		struct in6_addr s6 = sin6->sin6_addr;
 		uint32_t pos = 3;
 
@@ -122,12 +118,12 @@ inet_addr_t inet_netaddr(inet_addr_t *addr, int len)
 	} else
 #endif
 	{
-		struct in_addr *ina = inet_addr_get(&net);
+		struct in_addr *ina = inet_addr_get(net);
 
 		ina->s_addr = htonl(ntohl(ina->s_addr) & ((0xffffffffU << bits) & 0xffffffffU));
 	}
 
-	return net;
+	return 0;
 }
 
 int inet_addr_cmp(inet_addr_t *a, inet_addr_t *b)
@@ -294,9 +290,12 @@ int inet_iter_init(struct inet_iter *iter, inet_addr_t *addr, int len)
 		return errno = EINVAL;
 	}
 
+	if (inet_netaddr(addr, len, &iter->addr)) {
+		iter->num = 0;
+		return errno;
+	}
 	iter->orig = *addr;
 	iter->len  = len;
-	iter->addr = inet_netaddr(addr, len);
 	iter->num  = 1 << (max_len - len);
 
 	return 0;
