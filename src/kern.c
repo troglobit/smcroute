@@ -242,8 +242,9 @@ int kern_set_filter(int sd, struct iface *iface, inet_addr_t *group, int exclude
 /*
  * Read a packet from one of the mrouted sockets along with its ancillary
  * data.  The IPv4 header is part of the data, the IPv6 one is not.
+ * The @flags are passed to recvmsg(), e.g. MSG_DONTWAIT.
  */
-ssize_t kern_recv(int sd, void *buf, size_t len, struct kern_rx *rx)
+ssize_t kern_recv(int sd, void *buf, size_t len, int flags, struct kern_rx *rx)
 {
 	struct sockaddr_storage from;
 	struct cmsghdr *cmsg;
@@ -266,7 +267,7 @@ ssize_t kern_recv(int sd, void *buf, size_t len, struct kern_rx *rx)
 	msgh.msg_control    = cmbuf;
 	msgh.msg_controllen = sizeof(cmbuf);
 
-	num = recvmsg(sd, &msgh, 0);
+	num = recvmsg(sd, &msgh, flags);
 	if (num < 0)
 		return -1;
 
