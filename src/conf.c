@@ -130,81 +130,59 @@ static int version(const char *token, const char *proto, int max)
 	return token[len] - '0';
 }
 
-/* inet_str2addr() selects IPv6 for colon-delimited addresses.  Check
- * before splitting off prefixes so deferred rules retain their text. */
-static int mixed_family(const char *source, const char *group)
-{
-	if (!source)
-		return 0;
-
-	return (memchr(source, ':', strcspn(source, "/")) != NULL) !=
-	       (memchr(group, ':', strcspn(group, "/")) != NULL);
-}
-
 int conf_mgroup(struct conf *conf, int cmd, char *iif, char *source, char *group)
 {
 	inet_addr_t src = { 0 }, grp = { 0 };
-	int src_len = 0;
-	int grp_len = 0;
-	int len_max;
-	int family;
+	uint64_t sources, groups;
+	int src_len, grp_len;
 	int rc = 0;
 
 	if (!iif || !group) {
 		errno = EINVAL;
 		return CONF_INVALID;
 	}
-	if (mixed_family(source, group)) {
-		WARN("join: Source %s is not the same address family as the group", source);
-		errno = EAFNOSUPPORT;
-		goto invalid;
-	}
-	if (conf && !iface_exist(iif))
-		return conf_vrfy ? 0 : pending_add_mgroup(iif, source, group);
 
-	grp_len = is_range(group);
-	if (inet_str2addr(group, &grp) || !is_multicast(&grp)) {
+	if (inet_parse_prefix(group, &grp, &grp_len) || !is_multicast(&grp)) {
 		WARN("join: Invalid multicast group: %s", group);
 		goto invalid;
 	}
-	family = grp.ss_family;
-
-#ifdef HAVE_IPV6_MULTICAST_HOST
-	if (family == AF_INET6)
-		len_max = 128;
-	else
-#endif
-	len_max = 32;
-	if (grp_len < 0 || grp_len > len_max) {
-		WARN("join: Invalid group prefix length (0-%d): %d", len_max, grp_len);
-		goto invalid;
-	}
 	if (!grp_len)
-		grp_len = len_max;
+		grp_len = inet_max_len(&grp);
 
 	if (source) {
-		src_len = is_range(source);
-		if (src_len < 0 || src_len > len_max) {
-			WARN("join: Invalid source prefix length (0-%d): %d", len_max, src_len);
-			goto invalid;
-		}
-
-		if (inet_str2addr(source, &src)) {
+		if (inet_parse_prefix(source, &src, &src_len)) {
 			WARN("join: Invalid multicast source: %s", source);
 			goto invalid;
 		}
-	} else
-		inet_anyaddr(family, &src);
-	if (!src_len)
-		src_len = len_max;
-
-	if (!conf_vrfy) {
-		if (cmd)
-			mroute_ensure_vif(iif);
-		rc = mcgroup_action(cmd, iif, &src, src_len, &grp, grp_len);
+		if (src.ss_family != grp.ss_family) {
+			WARN("join: Source %s is not the same address family as the group", source);
+			errno = EAFNOSUPPORT;
+			goto invalid;
+		}
+		if (!src_len)
+			src_len = inet_max_len(&src);
+	} else {
+		inet_anyaddr(grp.ss_family, &src);
+		src_len = inet_max_len(&grp);
 	}
-	return rc;
 
+	sources = inet_prefix_count(inet_max_len(&src), src_len);
+	groups = inet_prefix_count(inet_max_len(&grp), grp_len);
+	if (!sources || !groups || sources * groups > INET_RANGE_MAX) {
+		WARN("join: Range (%s,%s) too wide, max %u combinations per interface",
+		     source ? source : "*", group, INET_RANGE_MAX);
+		errno = ERANGE;
+		goto invalid;
+	}
+
+	if (conf_vrfy)
+		return rc;
+	if (conf && !iface_exist(iif))
+		return pending_add_mgroup(iif, source, group);
+	if (cmd)
+		mroute_ensure_vif(iif);
+
+	return mcgroup_action(cmd, iif, &src, src_len, &grp, grp_len);
 invalid:
 	return conf ? rc : CONF_INVALID;
 }
@@ -267,8 +245,8 @@ int conf_mroute(struct conf *conf, int cmd, char *iif, char *source, char *group
 	struct ifmatch state_in, state_out;
 	struct mroute mroute = { 0 };
 	struct iface *iface_in, *iface;
+	int src_len, grp_len;
 	int oif_unresolved = 0;
-	int len_max;
 	int family;
 	int rc = 0;
 	int vif;
@@ -277,51 +255,31 @@ int conf_mroute(struct conf *conf, int cmd, char *iif, char *source, char *group
 		errno = EINVAL;
 		return CONF_INVALID;
 	}
-	if (mixed_family(source, group)) {
-		WARN("mroute: Source %s is not the same address family as the group", source);
-		errno = EAFNOSUPPORT;
-		goto invalid;
-	}
-	if (conf && !iface_exist(iif))
-		return conf_vrfy ? 0 : pending_add_mroute(iif, source, group, oif, num);
 
-	mroute.len = is_range(group);
-	if (inet_str2addr(group, &mroute.group) || !is_multicast(&mroute.group)) {
+	if (inet_parse_prefix(group, &mroute.group, &grp_len) || !is_multicast(&mroute.group)) {
 		WARN("mroute: Invalid multicast group: %s", group);
 		goto invalid;
 	}
 	family = mroute.group.ss_family;
-
-#ifdef HAVE_IPV6_MULTICAST_HOST
-	if (family == AF_INET6)
-		len_max = 128;
-	else
-#endif
-		len_max = 32;
-	if (mroute.len < 0 || mroute.len > len_max) {
-		WARN("mroute: Invalid multicast group prefix length, %d", mroute.len);
-		goto invalid;
-	}
-	if (!mroute.len)
-		mroute.len = len_max;
+	mroute.len = grp_len ? grp_len : inet_max_len(&mroute.group);
 
 	if (source) {
-		mroute.src_len = is_range(source);
-		if (mroute.src_len < 0 || mroute.src_len > len_max) {
-			WARN("mroute: invalid prefix length: %d", mroute.src_len);
-			goto invalid;
-		}
-
-		if (inet_str2addr(source, &mroute.source)) {
+		if (inet_parse_prefix(source, &mroute.source, &src_len)) {
 			WARN("mroute: Invalid source address: %s", source);
 			goto invalid;
 		}
+		if (mroute.source.ss_family != family) {
+			WARN("mroute: Source %s is not the same address family as the group", source);
+			errno = EAFNOSUPPORT;
+			goto invalid;
+		}
+		mroute.src_len = src_len ? src_len : inet_max_len(&mroute.source);
 	} else {
 		inet_anyaddr(family, &mroute.source);
-		mroute.src_len = 0;
+		mroute.src_len = inet_max_len(&mroute.group);
 	}
-	if (!mroute.src_len)
-		mroute.src_len = len_max;
+	if (conf && !iface_exist(iif))
+		return conf_vrfy ? 0 : pending_add_mroute(iif, source, group, oif, num);
 
 	if (!conf_vrfy && cmd) {
 		mroute_ensure_vif(iif);
@@ -630,9 +588,11 @@ int conf_parse(struct conf *conf, int do_vifs)
 				struct conf inc = { .file = gl.gl_pathv[i], .depth = conf->depth + 1 };
 
 				smclog(LOG_DEBUG, "Glob expansion to %s ...", gl.gl_pathv[i]);
-				if (conf_parse(&inc, do_vifs))
+				if (conf_parse(&inc, do_vifs)) {
 					smclog(LOG_WARNING, "Failed reading %s: %s",
 					       gl.gl_pathv[i], strerror(errno));
+					rc = -1;
+				}
 			}
 			globfree(&gl);
 			break;

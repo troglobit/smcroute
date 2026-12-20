@@ -124,6 +124,15 @@ All notable changes to the project are documented in this file.
 - `smcrouted` was killed by `SIGPIPE` when an IPC client closed the
   socket before reading the reply, e.g., `smcroutectl show` interrupted
   with Ctrl-C.  Not when started by systemd, which ignores the signal
+- A join the kernel refused with `ENOBUFS`, e.g., at the limit set by
+  `net.ipv4.igmp_max_memberships`, made `smcrouted` open new sockets
+  without end.  A failed join also kept its slot on the socket
+- `smcrouted -F` did not fail on errors in an `include`d file
+- A `join` or `mgroup` with a wide prefix, e.g., `ff2e::/64`, joined
+  the wrong number of groups, and one as wide as `225.0.0.0/12` kept
+  `smcrouted` busy for minutes.  A join is now limited to 65536 source
+  and group combinations per interface, e.g., a /16 IPv4 group range,
+  and a wider one is rejected
 - An `mroute` with an IPv4 source and an IPv6 group, or the reverse,
   passed `-F` and made `smcrouted` abort, also from `smcroutectl add`.
   Routes and joins that mix address families are now rejected, also for

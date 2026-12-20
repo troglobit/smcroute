@@ -2,4 +2,5 @@
 *.ip
 *.trs
 *.result
+inet-prefix
 mrthold
