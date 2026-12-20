@@ -11,6 +11,7 @@ inet_prefix_SOURCES  = inet-prefix.c ../src/inet.c
 inet_prefix_CPPFLAGS = -I$(top_srcdir)/src
 kern_recv_SOURCES    = kern-recv.c ../src/kern.c ../src/log.c ../src/socket.c ../src/inet.c
 kern_recv_CPPFLAGS   = -I$(top_srcdir)/src
+kern_recv_LDFLAGS    = -Wl,--wrap=recvmsg
 TEST_EXTENSIONS    = .sh
 TESTS_ENVIRONMENT  = unshare -mrun --map-auto
 if USE_PROXY
