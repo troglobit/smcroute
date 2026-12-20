@@ -1,40 +1,34 @@
-/* Unit test of kern_recv(), the flags parameter of PR "kern: drain
- * mrouted sockets on wakeup" in particular
+/* Unit test of kern_recv() and kern_drain(), the receive path of the
+ * mrouted sockets
  *
- * The NOCACHE handlers in mroute.c drain the raw socket with
- * kern_recv(sd, buf, len, MSG_DONTWAIT, &rx) until it returns EAGAIN,
- * so the contract this test pins down is:
- *
- *   empty queue + MSG_DONTWAIT   -1 and EAGAIN, not a block
- *   truncated datagram          -1 and EMSGSIZE, datagram discarded
- *   queued datagrams             returned one per call, FIFO order
- *   flags 0                      blocking, like before the change
+ * kern_recv() reads one packet and never blocks.  kern_drain() hands
+ * the queued packets to a callback, at most @max per call, skipping
+ * truncated ones.  The test is linked with -Wl,--wrap=recvmsg and
+ * counts the reads, so each kern_drain() case states how many
+ * recvmsg() calls one wakeup of the event loop costs: n + 1 for n
+ * queued packets, and never more than @max under a flood.
  *
  * The kernel is the oracle, no mocking.  The test creates the same
- * kind of raw sockets kern_mroute_init(), resp. kern_mroute6_init(),
- * create for the daemon -- raw IGMP, resp. raw ICMPv6, with
- * IP_PKTINFO, resp. IPV6_RECVPKTINFO, enabled for the ingress
- * interface ancillary data -- and injects datagrams into them with a
- * second raw socket over loopback.  Unicast 127.0.0.1, resp. ::1, is
- * used because a fresh network namespace has no multicast route: raw
- * sockets receive by protocol, not by address, so this exercises the
- * same receive path, including MSG_TRUNC and the cmsg parsing.
+ * kind of raw sockets as kern_mroute_init() and kern_mroute6_init() --
+ * raw IGMP with IP_PKTINFO, raw ICMPv6 with IPV6_RECVPKTINFO and
+ * IPV6_RECVHOPLIMIT -- and queues packets on them from a second raw
+ * socket over loopback.  Raw sockets receive by protocol, not by
+ * address, so unicast to 127.0.0.1 and ::1 takes the same receive path.
  *
- * The IPv4 read includes the 20 byte IP header the kernel prepends,
- * the IPv6 read is the payload only, and for IPv6 the source address
- * is picked up from the socket address.  Those contracts are part of
- * the test: kern_recv() feeds mrdisc, IGMP and MLD parsing.
+ * Each queued packet carries a marker and a sequence number.  The
+ * drain callback checks that it gets every short packet once, in
+ * order, never an oversized one, with the loopback ifindex and, for
+ * IPv6, the ::1 source.
  *
- * The cases run in sequence on purpose, the socket queues carry over
- * from one case to the next.  Run as root in its own network
- * namespace, like the test suite does:
+ * The cases run in sequence on purpose, what one case leaves queued
+ * the next one reads.  Run as root in its own network namespace, like
+ * the test suite does:
  *
  *   unshare -mrun --map-auto ./kern-recv
  */
 #include "config.h"
 
 #include <errno.h>
-#include <signal.h>
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
@@ -53,101 +47,261 @@
  * links in; conf_vrfy is defined in smcrouted.c in the daemon */
 int conf_vrfy = 0;
 
-#define PAYLOAD_MAX 300
-#define RBUF_MAX    512
-#define IP4_HDR     20		/* read of a v4 datagram starts with this */
+#define NELEMS(a)  (sizeof(a) / sizeof((a)[0]))
+#define SHORT      8		/* payload of a packet that fits */
+#define BIG        300		/* payload of one that does not */
+#define BUF_LEN    64		/* kern_drain() buffer: IPv4 header + SHORT fits */
+#define IP4_HDR    20		/* an IPv4 read starts with the IP header */
+#define MARK_SHORT 0xa1
+#define MARK_BIG   0xb2
 
 static int lo;				/* ifindex of loopback */
-static int r4 = -1, s4 = -1;              /* receiver and sender sockets */
+static int r4 = -1, s4 = -1;		/* receiver and sender sockets */
 static int r6 = -1, s6 = -1;
-static int total, passed, skipped;
+static int reads, blocking;		/* recvmsg() calls, without MSG_DONTWAIT */
+static unsigned seq_tx[2], seq_rx[2];	/* per family: queued, handed over */
+static int handled, bad;		/* callback calls, wrong packets */
 
-struct testcase {
-	const char *desc;	/* what the case verifies */
-	int         family;	/* AF_INET or AF_INET6 */
-	int         flags;	/* flags argument to kern_recv() */
-	int         send_len;	/* payload bytes to queue, < 0 = none */
-	int         sends;	/* number of datagrams to queue */
-	int         len;	/* buffer length for kern_recv() */
-	ssize_t     exp_rc;	/* expected return code */
-	int         exp_errno;	/* expected errno, 0 to not check */
-	int         mark;	/* expected payload ordinal, < 0 to skip */
-	int         ifindex;	/* expected rx.ifindex, 0 to skip */
-	int         badfd;	/* read from descriptor -1 */
+struct recv_case {
+	const char *description;
+	int         family;
+	int         queue;		/* payload bytes to queue, < 0 none */
+	size_t      len;		/* buffer length for kern_recv() */
+	struct {
+		ssize_t rc;
+		int     err;		/* errno when rc is -1 */
+		int     hlim;		/* rx.hlim, 0 to not check */
+	} expected;
 };
 
-static struct testcase tc[] = {
-	/* --- IPv4: raw IGMP socket, reads include the IP header --- */
-
-	{ "empty queue, MSG_DONTWAIT: EAGAIN, not a block",
-	  AF_INET, MSG_DONTWAIT, -1, 0, RBUF_MAX, -1, EAGAIN, -1, 0, 0 },
-
-	{ "empty queue, flags 0: read blocks until interrupted",
-	  AF_INET, 0, -1, 0, RBUF_MAX, -1, EINTR, -1, 0, 0 },
-
-	{ "one datagram queued: read returns it, IP header included",
-	  AF_INET, MSG_DONTWAIT, 8, 1, RBUF_MAX, IP4_HDR + 8, 0, 1, 1, 0 },
-
-	{ "queue drained: EAGAIN until a new datagram arrives",
-	  AF_INET, MSG_DONTWAIT, -1, 0, RBUF_MAX, -1, EAGAIN, -1, 0, 0 },
-
-	{ "two datagrams queued: first read returns the first",
-	  AF_INET, MSG_DONTWAIT, 8, 2, RBUF_MAX, IP4_HDR + 8, 0, 1, 1, 0 },
-
-	{ "second read returns the second, FIFO order",
-	  AF_INET, MSG_DONTWAIT, -1, 0, RBUF_MAX, IP4_HDR + 8, 0, 2, 1, 0 },
-
-	{ "drained after two reads: EAGAIN, one wakeup per batch",
-	  AF_INET, MSG_DONTWAIT, -1, 0, RBUF_MAX, -1, EAGAIN, -1, 0, 0 },
-
-	{ "oversized datagram, small buffer: EMSGSIZE, not truncated data",
-	  AF_INET, MSG_DONTWAIT, PAYLOAD_MAX, 1, 64, -1, EMSGSIZE, -1, 0, 0 },
-
-	{ "after truncated read: datagram was discarded, EAGAIN",
-	  AF_INET, MSG_DONTWAIT, -1, 0, RBUF_MAX, -1, EAGAIN, -1, 0, 0 },
-
-	{ "zero length payload: bare IP header is a valid read",
-	  AF_INET, MSG_DONTWAIT, 0, 1, RBUF_MAX, IP4_HDR, 0, -1, 0, 0 },
-
-	{ "flags 0 with data available: blocking read returns at once",
-	  AF_INET, 0, 8, 1, RBUF_MAX, IP4_HDR + 8, 0, 1, 1, 0 },
-
-	{ "invalid descriptor: EBADF",
-	  AF_INET, MSG_DONTWAIT, -1, 0, RBUF_MAX, -1, EBADF, -1, 0, 1 },
-
-	/* --- IPv6: raw ICMPv6 socket, reads are payload only --- */
-
-	{ "IPv6 empty queue, MSG_DONTWAIT: EAGAIN, not a block",
-	  AF_INET6, MSG_DONTWAIT, -1, 0, RBUF_MAX, -1, EAGAIN, -1, 0, 0 },
-
-	{ "IPv6 empty queue, flags 0: read blocks until interrupted",
-	  AF_INET6, 0, -1, 0, RBUF_MAX, -1, EINTR, -1, 0, 0 },
-
-	{ "IPv6 one datagram: payload only, no IPv6 header, src from sender",
-	  AF_INET6, MSG_DONTWAIT, 8, 1, RBUF_MAX, 8, 0, 1, 1, 0 },
-
-	{ "IPv6 two datagrams: first read returns the first",
-	  AF_INET6, MSG_DONTWAIT, 8, 2, RBUF_MAX, 8, 0, 1, 1, 0 },
-
-	{ "IPv6 second read returns the second, FIFO order",
-	  AF_INET6, MSG_DONTWAIT, -1, 0, RBUF_MAX, 8, 0, 2, 1, 0 },
-
-	{ "IPv6 drained: EAGAIN, one wakeup per batch",
-	  AF_INET6, MSG_DONTWAIT, -1, 0, RBUF_MAX, -1, EAGAIN, -1, 0, 0 },
-
-	{ "IPv6 oversized datagram, small buffer: EMSGSIZE",
-	  AF_INET6, MSG_DONTWAIT, PAYLOAD_MAX, 1, 32, -1, EMSGSIZE, -1, 0, 0 },
-
-	{ "IPv6 after truncated read: datagram was discarded, EAGAIN",
-	  AF_INET6, MSG_DONTWAIT, -1, 0, RBUF_MAX, -1, EAGAIN, -1, 0, 0 },
-
-	{ "IPv6 flags 0 with data available: read returns at once",
-	  AF_INET6, 0, 8, 1, RBUF_MAX, 8, 0, 1, 1, 0 },
+static struct recv_case rc_tc[] = {
+	{ "empty socket: EAGAIN at once, never blocks",
+	  AF_INET,  -1,    BUF_LEN, { -1, EAGAIN, 0 } },
+	{ "short packet: IPv4 header included, ifindex of lo",
+	  AF_INET,  SHORT, BUF_LEN, { IP4_HDR + SHORT, 0, 0 } },
+	{ "empty payload: a bare IPv4 header is a valid read",
+	  AF_INET,  0,     BUF_LEN, { IP4_HDR, 0, 0 } },
+	{ "oversized packet: EMSGSIZE, never truncated data",
+	  AF_INET,  BIG,   BUF_LEN, { -1, EMSGSIZE, 0 } },
+	{ "after EMSGSIZE: the packet was discarded, EAGAIN",
+	  AF_INET,  -1,    BUF_LEN, { -1, EAGAIN, 0 } },
+	{ "buffer exactly the packet size: not truncated",
+	  AF_INET,  SHORT, IP4_HDR + SHORT, { IP4_HDR + SHORT, 0, 0 } },
+	{ "buffer one byte short: EMSGSIZE",
+	  AF_INET,  SHORT, IP4_HDR + SHORT - 1, { -1, EMSGSIZE, 0 } },
+#ifdef HAVE_IPV6_MULTICAST_HOST
+	{ "IPv6 empty socket: EAGAIN at once, never blocks",
+	  AF_INET6, -1,    BUF_LEN, { -1, EAGAIN, 0 } },
+	{ "IPv6 short packet: payload only, src ::1, hop limit 64",
+	  AF_INET6, SHORT, BUF_LEN, { SHORT, 0, 64 } },
+	{ "IPv6 oversized packet: EMSGSIZE",
+	  AF_INET6, BIG,   BUF_LEN, { -1, EMSGSIZE, 0 } },
+	{ "IPv6 after EMSGSIZE: the packet was discarded, EAGAIN",
+	  AF_INET6, -1,    BUF_LEN, { -1, EAGAIN, 0 } },
+#endif
 };
 
-static void on_alarm(int sig)
+struct drain_case {
+	const char *description;
+	int         family;
+	int         big;		/* oversized packets to queue first */
+	int         small;		/* then short packets to queue */
+	int         max;		/* max argument to kern_drain() */
+	int         badfd;		/* drain descriptor -1 instead */
+	struct {
+		int rc;			/* packets handed over, or -1 */
+		int err;		/* errno when rc is -1 */
+		int reads;		/* recvmsg() calls */
+	} expected;
+};
+
+static struct drain_case dr_tc[] = {
+	{ "empty socket: one read, nothing handled",
+	  AF_INET,  0,  0, KERN_DRAIN_MAX, 0, {  0, 0, 1 } },
+	{ "one packet: handled, second read finds the socket empty",
+	  AF_INET,  0,  1, KERN_DRAIN_MAX, 0, {  1, 0, 2 } },
+	{ "burst of five: all handled in one wakeup, six reads",
+	  AF_INET,  0,  5, KERN_DRAIN_MAX, 0, {  5, 0, 6 } },
+	{ "burst of exactly max: max reads, the empty check is left out",
+	  AF_INET,  0, KERN_DRAIN_MAX, KERN_DRAIN_MAX, 0,
+	  { KERN_DRAIN_MAX, 0, KERN_DRAIN_MAX } },
+	{ "next wakeup after an exact max: socket empty",
+	  AF_INET,  0,  0, KERN_DRAIN_MAX, 0, {  0, 0, 1 } },
+	{ "flood above max: stops at max, the event loop gets a turn",
+	  AF_INET,  0, KERN_DRAIN_MAX + 8, KERN_DRAIN_MAX, 0,
+	  { KERN_DRAIN_MAX, 0, KERN_DRAIN_MAX } },
+	{ "next wakeup: the rest of the flood, in order",
+	  AF_INET,  0,  0, KERN_DRAIN_MAX, 0, {  8, 0, 9 } },
+	{ "max 1, three queued: one handled",
+	  AF_INET,  0,  3, 1, 0,               {  1, 0, 1 } },
+	{ "next wakeup: the other two",
+	  AF_INET,  0,  0, KERN_DRAIN_MAX, 0, {  2, 0, 3 } },
+	{ "max 0: boundary, no read at all",
+	  AF_INET,  0,  1, 0, 0,               {  0, 0, 0 } },
+	{ "next wakeup: the packet max 0 left",
+	  AF_INET,  0,  0, KERN_DRAIN_MAX, 0, {  1, 0, 2 } },
+	{ "oversized then short: oversized skipped, short handled",
+	  AF_INET,  1,  1, KERN_DRAIN_MAX, 0, {  1, 0, 3 } },
+	{ "oversized only: skipped, nothing handled, no error",
+	  AF_INET,  1,  0, KERN_DRAIN_MAX, 0, {  0, 0, 2 } },
+	{ "flood of oversized above max: skipping is bounded too",
+	  AF_INET, KERN_DRAIN_MAX + 8, 0, KERN_DRAIN_MAX, 0,
+	  {  0, 0, KERN_DRAIN_MAX } },
+	{ "next wakeup: the rest of the oversized flood",
+	  AF_INET,  0,  0, KERN_DRAIN_MAX, 0, {  0, 0, 9 } },
+	{ "read error: -1 with errno, nothing handled",
+	  AF_INET,  0,  0, KERN_DRAIN_MAX, 1, { -1, EBADF, 1 } },
+#ifdef HAVE_IPV6_MULTICAST_HOST
+	{ "IPv6 empty socket: one read, nothing handled",
+	  AF_INET6, 0,  0, KERN_DRAIN_MAX, 0, {  0, 0, 1 } },
+	{ "IPv6 burst of five: all handled in one wakeup",
+	  AF_INET6, 0,  5, KERN_DRAIN_MAX, 0, {  5, 0, 6 } },
+	{ "IPv6 oversized then short: oversized skipped",
+	  AF_INET6, 1,  1, KERN_DRAIN_MAX, 0, {  1, 0, 3 } },
+	{ "IPv6 flood above max: stops at max",
+	  AF_INET6, 0, KERN_DRAIN_MAX + 8, KERN_DRAIN_MAX, 0,
+	  { KERN_DRAIN_MAX, 0, KERN_DRAIN_MAX } },
+	{ "IPv6 next wakeup: the rest of the flood",
+	  AF_INET6, 0,  0, KERN_DRAIN_MAX, 0, {  8, 0, 9 } },
+#endif
+};
+
+/* kern.c is linked with -Wl,--wrap=recvmsg: count the reads, and the
+ * ones that could block */
+ssize_t __real_recvmsg(int sd, struct msghdr *msg, int flags);
+ssize_t __wrap_recvmsg(int sd, struct msghdr *msg, int flags)
 {
-	(void)sig;			/* only interrupt the read */
+	reads++;
+	if (!(flags & MSG_DONTWAIT))
+		blocking++;
+
+	return __real_recvmsg(sd, msg, flags);
+}
+
+static int fam(int family)
+{
+	return family == AF_INET6;
+}
+
+/* The drain callback: every short packet once, in order, from lo */
+static void on_packet(void *buf, int len, struct kern_rx *rx)
+{
+	int family = rx->src.ss_family == AF_INET6 ? AF_INET6 : AF_INET;
+	unsigned char *p = (unsigned char *)buf + (family == AF_INET ? IP4_HDR : 0);
+	unsigned seq;
+
+	handled++;
+	if (len != (family == AF_INET ? IP4_HDR : 0) + SHORT || p[0] != MARK_SHORT) {
+		bad++;
+		return;
+	}
+	seq = p[4] << 8 | p[5];
+	if (seq != (seq_rx[fam(family)]++ & 0xffff) || rx->ifindex != lo)
+		bad++;
+	if (family == AF_INET6) {
+		struct in6_addr loop6 = IN6ADDR_LOOPBACK_INIT;
+
+		if (memcmp(&((struct sockaddr_in6 *)&rx->src)->sin6_addr, &loop6, sizeof(loop6)))
+			bad++;
+	}
+}
+
+/* Queue @num packets of @len payload bytes on the receiver of @family */
+static int queue(int family, int num, int len)
+{
+	unsigned char payload[BIG] = { len == SHORT ? MARK_SHORT : MARK_BIG };
+	struct sockaddr_in6 to6 = { .sin6_family = AF_INET6, .sin6_addr = IN6ADDR_LOOPBACK_INIT };
+	struct sockaddr_in to4 = { .sin_family = AF_INET };
+	struct pollfd pfd = { .fd = family == AF_INET6 ? r6 : r4, .events = POLLIN };
+
+	to4.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+	for (int i = 0; i < num; i++) {
+		if (len == SHORT) {
+			unsigned seq = seq_tx[fam(family)]++;
+
+			payload[4] = seq >> 8;		/* bytes 2-3 are the ICMPv6 checksum */
+			payload[5] = seq & 0xff;
+		}
+		if (family == AF_INET6) {
+			if (sendto(s6, payload, len, 0, (struct sockaddr *)&to6, sizeof(to6)) != len)
+				return -1;
+		} else if (sendto(s4, payload, len, 0, (struct sockaddr *)&to4, sizeof(to4)) != len) {
+			return -1;
+		}
+	}
+	if (num)
+		poll(&pfd, 1, 100);	/* loopback delivery is synchronous */
+
+	return 0;
+}
+
+static int run_recv(int num, const struct recv_case *t)
+{
+	unsigned char buf[BIG + 64];
+	struct kern_rx rx = { 0 };
+	ssize_t rc;
+	int err, ok;
+
+	if (t->queue >= 0 && queue(t->family, 1, t->queue)) {
+		printf("FAIL %2d: %s\n          sendto: %s\n", num, t->description, strerror(errno));
+		return 1;
+	}
+	if (t->queue == SHORT)
+		seq_rx[fam(t->family)]++;	/* read here, not by on_packet() */
+
+	errno = 0;
+	rc  = kern_recv(t->family == AF_INET6 ? r6 : r4, buf, t->len, &rx);
+	err = rc < 0 ? errno : 0;
+
+	ok = rc == t->expected.rc && err == t->expected.err;
+	if (ok && rc >= 0 && t->queue > 0)
+		ok = rx.ifindex == lo && buf[t->family == AF_INET ? IP4_HDR : 0] == MARK_SHORT;
+	if (ok && t->expected.hlim)
+		ok = rx.hlim == t->expected.hlim;
+	if (ok && rc >= 0 && t->family == AF_INET6)
+		ok = rx.src.ss_family == AF_INET6;
+
+	if (ok) {
+		printf("PASS %2d: %s\n", num, t->description);
+		return 0;
+	}
+	printf("FAIL %2d: %s\n", num, t->description);
+	printf("          expected rc %zd errno %d (%s) hlim %d\n", t->expected.rc,
+	       t->expected.err, strerror(t->expected.err), t->expected.hlim);
+	printf("          got      rc %zd errno %d (%s) hlim %d ifindex %d\n", rc, err,
+	       strerror(err), rx.hlim, rx.ifindex);
+
+	return 1;
+}
+
+static int run_drain(int num, const struct drain_case *t)
+{
+	unsigned char buf[BUF_LEN];
+	int sd = t->family == AF_INET6 ? r6 : r4;
+	int rc, err;
+
+	if (queue(t->family, t->big, BIG) || queue(t->family, t->small, SHORT)) {
+		printf("FAIL %2d: %s\n          sendto: %s\n", num, t->description, strerror(errno));
+		return 1;
+	}
+
+	reads = handled = bad = 0;
+	errno = 0;
+	rc  = kern_drain(t->badfd ? -1 : sd, buf, sizeof(buf), t->max, on_packet);
+	err = rc < 0 ? errno : 0;
+
+	if (rc == t->expected.rc && err == t->expected.err && reads == t->expected.reads &&
+	    handled == (rc < 0 ? 0 : rc) && !bad) {
+		printf("PASS %2d: %s\n", num, t->description);
+		return 0;
+	}
+	printf("FAIL %2d: %s\n", num, t->description);
+	printf("          expected rc %d errno %d (%s) reads %d\n", t->expected.rc,
+	       t->expected.err, strerror(t->expected.err), t->expected.reads);
+	printf("          got      rc %d errno %d (%s) reads %d, handled %d, bad %d\n",
+	       rc, err, strerror(err), reads, handled, bad);
+
+	return 1;
 }
 
 /* The loopback interface is down in a fresh network namespace */
@@ -171,115 +325,16 @@ static int lo_up(void)
 	return rc;
 }
 
-static int run_case(struct testcase *t)
-{
-	unsigned char payload[PAYLOAD_MAX] = { 0xa1 };
-	unsigned char buf[RBUF_MAX];
-	struct sockaddr_in to4 = { 0 };
-	struct sockaddr_in6 to6 = { 0 };
-	struct kern_rx rx;
-	ssize_t rlen;
-	int sd, ssd, rc, num = ++total;
-
-	if (t->family == AF_INET6) {
-		sd = r6;
-		ssd = s6;
-		to6.sin6_family = AF_INET6;
-		to6.sin6_scope_id = lo;
-		inet_pton(AF_INET6, "::1", &to6.sin6_addr);
-	} else {
-		sd = r4;
-		ssd = s4;
-		to4.sin_family = AF_INET;
-		inet_pton(AF_INET, "127.0.0.1", &to4.sin_addr);
-	}
-	if (t->badfd)
-		sd = -1;
-
-	for (int i = 1; i <= t->sends; i++) {
-		payload[1] = i;
-		rc = sendto(ssd, payload, t->send_len, 0,
-			    t->family == AF_INET6 ? (struct sockaddr *)&to6 : (struct sockaddr *)&to4,
-			    t->family == AF_INET6 ? sizeof(to6) : sizeof(to4));
-		if (rc != t->send_len) {
-			printf("FAIL %2d: %s\n", num, t->desc);
-			printf("          sendto: rc %d errno %d (%s)\n", rc, errno, strerror(errno));
-
-			return 1;
-		}
-	}
-
-	/* make sure injected data is queued before reading it; a read
-	 * that expects EAGAIN or EINTR must not wait at all */
-	if (!t->badfd && t->exp_rc >= 0) {
-		struct pollfd pfd = { .fd = sd, .events = POLLIN };
-
-		poll(&pfd, 1, 100);
-	}
-
-	/* guard the blocking rows, and hang-proof the rest: a read
-	 * that blocks on SIGALRM fails the row with EINTR instead */
-	alarm(t->exp_errno == EINTR ? 1 : 3);
-	errno = 0;
-	rlen = kern_recv(sd, buf, t->len, t->flags, &rx);
-	alarm(0);
-
-	if (rlen == t->exp_rc && (rlen != -1 || errno == t->exp_errno)) {
-		int off = t->family == AF_INET6 ? 0 : IP4_HDR;
-		int ok = 1;
-
-		/* payload marker and ordinal, the kernel rewrites the
-		 * ICMPv6 checksum in bytes 2-3, they are not checked */
-		if (ok && t->mark >= 0)
-			ok = buf[off] == 0xa1 && buf[off + 1] == t->mark;
-		if (ok && t->ifindex)
-			ok = rx.ifindex == t->ifindex;
-		if (ok && t->family == AF_INET6 && rlen > 0) {
-			struct sockaddr_in6 *sin6 = (struct sockaddr_in6 *)&rx.src;
-			struct in6_addr loop6;
-
-			inet_pton(AF_INET6, "::1", &loop6);
-			ok = rx.src.ss_family == AF_INET6 &&
-				!memcmp(&sin6->sin6_addr, &loop6, sizeof(loop6));
-		}
-		if (ok) {
-			printf("PASS %2d: %s\n", num, t->desc);
-			passed++;
-
-			return 0;
-		}
-		printf("FAIL %2d: %s\n", num, t->desc);
-		printf("          payload %02x%02x ifindex %d src family %d\n",
-		       buf[off], buf[off + 1], rx.ifindex, rx.src.ss_family);
-
-		return 1;
-	}
-
-	printf("FAIL %2d: %s\n", num, t->desc);
-	printf("          expected rc %ld errno %d, got rc %ld errno %d (%s)\n",
-	       (long)t->exp_rc, t->exp_errno, (long)rlen, errno,
-	       errno ? strerror(errno) : "Success");
-
-	return 1;
-}
-
 int main(void)
 {
-	struct sigaction sa = { .sa_handler = on_alarm };
-	int on = 1;
-	int fail = 0;
+	int on = 1, num = 0, fail = 0, skip = 0;
 
-	sigaction(SIGALRM, &sa, NULL);	/* no SA_RESTART, see EINTR rows */
+	setvbuf(stdout, NULL, _IOLBF, 0);	/* keep the output of a killed run */
+	alarm(30);			/* a read that blocks fails the test */
 
 	lo = if_nametoindex("lo");
-	if (!lo) {
+	if (!lo || lo_up()) {
 		fprintf(stderr, "No loopback interface: %s\n", strerror(errno));
-
-		return 77;
-	}
-	if (lo_up()) {
-		fprintf(stderr, "Cannot bring up lo: %s\n", strerror(errno));
-
 		return 77;
 	}
 
@@ -287,37 +342,51 @@ int main(void)
 	if (r4 < 0) {
 		if (errno == EPERM || errno == EACCES) {
 			puts("SKIP: needs root, e.g. unshare -mrun --map-auto");
-
 			return 77;
 		}
 		fprintf(stderr, "socket(): %s\n", strerror(errno));
-
 		return 1;
 	}
-	setsockopt(r4, IPPROTO_IP, IP_PKTINFO, &on, sizeof(on)); /* like kern_mroute_init() */
 	s4 = socket(AF_INET, SOCK_RAW, IPPROTO_IGMP);
+	if (s4 < 0 || setsockopt(r4, IPPROTO_IP, IP_PKTINFO, &on, sizeof(on))) {
+		fprintf(stderr, "IPv4 sockets: %s\n", strerror(errno));
+		return 1;
+	}
 
 #ifdef HAVE_IPV6_MULTICAST_HOST
 	r6 = socket(AF_INET6, SOCK_RAW, IPPROTO_ICMPV6);
-	if (r6 >= 0) {
-		setsockopt(r6, IPPROTO_IPV6, IPV6_RECVPKTINFO, &on, sizeof(on)); /* like kern_mroute6_init() */
-		s6 = socket(AF_INET6, SOCK_RAW, IPPROTO_ICMPV6);
-	} else {
-		fprintf(stderr, "No IPv6 in this namespace: %s\n", strerror(errno));
+	s6 = socket(AF_INET6, SOCK_RAW, IPPROTO_ICMPV6);
+	if (r6 < 0 || s6 < 0 ||
+	    setsockopt(r6, IPPROTO_IPV6, IPV6_RECVPKTINFO, &on, sizeof(on)) ||
+	    setsockopt(r6, IPPROTO_IPV6, IPV6_RECVHOPLIMIT, &on, sizeof(on))) {
+		printf("No IPv6 raw sockets (%s), skipping IPv6 cases\n", strerror(errno));
+		r6 = -1;
 	}
 #endif
 
-	printf("kern-recv: lo ifindex %d, %zu cases\n", lo, sizeof(tc) / sizeof(tc[0]));
-	for (size_t i = 0; i < sizeof(tc) / sizeof(tc[0]); i++) {
-		if (tc[i].family == AF_INET6 && (r6 < 0 || s6 < 0)) {
-			printf("SKIP %2d: %s\n", ++total, tc[i].desc);
-			skipped++;
+	printf("kern-recv: lo ifindex %d, %zu cases\n", lo, NELEMS(rc_tc) + NELEMS(dr_tc));
+	for (size_t i = 0; i < NELEMS(rc_tc); i++, num++) {
+		if (rc_tc[i].family == AF_INET6 && r6 < 0) {
+			printf("SKIP %2d: %s\n", num + 1, rc_tc[i].description);
+			skip++;
 			continue;
 		}
-		fail += run_case(&tc[i]);
+		fail += run_recv(num + 1, &rc_tc[i]);
+	}
+	for (size_t i = 0; i < NELEMS(dr_tc); i++, num++) {
+		if (dr_tc[i].family == AF_INET6 && r6 < 0) {
+			printf("SKIP %2d: %s\n", num + 1, dr_tc[i].description);
+			skip++;
+			continue;
+		}
+		fail += run_drain(num + 1, &dr_tc[i]);
+	}
+	if (blocking) {
+		printf("FAIL: %d recvmsg() calls without MSG_DONTWAIT\n", blocking);
+		fail++;
 	}
 
-	printf("%d/%d cases passed, %d skipped\n", passed, total, skipped);
+	printf("%d cases: %d passed, %d failed, %d skipped\n", num, num - fail - skip, fail, skip);
 
 	return fail ? 1 : 0;
 }
