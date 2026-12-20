@@ -73,11 +73,12 @@ static union {
 	char data[KERN_PACKET_MAX];
 } rx_packet;
 
-/* Check for kernel IGMPMSG_NOCACHE for (*,G) hits. I.e., source-less routes. */
+/* Check for kernel IGMPMSG_NOCACHE for (*,G) hits. I.e., source-less
+ * routes.  Drain the socket on each wakeup, one poll() per batch of
+ * messages instead of one poll() per message. */
 static void handle_nocache4(int sd, void *arg)
 {
 	char origin[INET_ADDRSTRLEN], group[INET_ADDRSTRLEN];
-	struct mroute mroute = { 0 };
 	struct igmpmsg *im;
 	struct iface *iface;
 	struct kern_rx rx;
@@ -86,93 +87,100 @@ static void handle_nocache4(int sd, void *arg)
 	int result;
 
 	(void)arg;
-	result = kern_recv(sd, tmp, sizeof(rx_packet.data), &rx);
-	if (result < 0) {
-		if (errno == EMSGSIZE)
-			return;
-		smclog(LOG_WARNING, "Failed reading IGMP message from kernel: %s", strerror(errno));
-		return;
-	}
+	while (1) {
+		struct mroute mroute = { 0 };
 
-	if ((size_t)result < sizeof(*ip))
-		return;
-
-	ip = (struct ip *)tmp;
-	if (ip->ip_p == IPPROTO_IGMP) {
-		mrdisc_recv(rx.ifindex, (uint8_t *)tmp, result);
-		igmp_recv(rx.ifindex, (uint8_t *)tmp, result);
-		return;
-	}
-
-	/* packets sent up from kernel to daemon have ip->ip_p = 0 */
-	if (ip->ip_p != 0)
-		return;
-
-	im = (struct igmpmsg *)tmp;
-	if (im->im_msgtype == 0)
-		return;
-
-	inet_addr_set(&mroute.source, &im->im_src);
-	inet_addr_set(&mroute.group, &im->im_dst);
-	mroute.inbound = im->im_vif;
-	mroute.len     = 32;
-	mroute.src_len = 32;
-
-	inet_addr2str(&mroute.source, origin, sizeof(origin));
-	inet_addr2str(&mroute.group, group, sizeof(group));
-
-	iface = iface_find_by_inbound(&mroute);
-	if (!iface) {
-		smclog(LOG_WARNING, "No matching interface for VIF %u, cannot handle IGMP message %d.",
-		       mroute.inbound, im->im_msgtype);
-		return;
-	}
-
-	/* check for IGMPMSG_NOCACHE to do (*,G) based routing. */
-	switch (im->im_msgtype) {
-	case IGMPMSG_NOCACHE:
-		/* Find any matching route for this group on that iif. */
-		smclog(LOG_DEBUG, "New multicast data from %s to group %s on %s",
-		       origin, group, iface->ifname);
-
-		result = mroute_dyn_add(&mroute);
-		if (result) {
-			/*
-			 * This is a common error, the router receives streams it is not
-			 * set up to route -- we ignore these by default, but if the user
-			 * sets a more permissive log level we help out by showing what
-			 * is going on.
-			 */
-			if (ENOENT == errno)
-				smclog(LOG_INFO, "Multicast from %s, group %s, on %s does not match any (*,G) rule",
-				       origin, group, iface->ifname);
+		result = kern_recv(sd, tmp, sizeof(rx_packet.data), MSG_DONTWAIT, &rx);
+		if (result < 0) {
+			/* the truncated datagram is discarded, read the next one */
+			if (errno == EMSGSIZE)
+				continue;
+			if (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR)
+				smclog(LOG_WARNING, "Failed reading IGMP message from kernel: %s",
+				       strerror(errno));
 			return;
 		}
 
-		script_exec(&mroute);
-		break;
+		if ((size_t)result < sizeof(*ip))
+			continue;
 
-	case IGMPMSG_WRONGVIF:
-		if (mroute_move(&mroute) == 0) {
-			smclog(LOG_NOTICE, "Moved (%s,%s) inbound to %s after WRONGVIF",
+		ip = (struct ip *)tmp;
+		if (ip->ip_p == IPPROTO_IGMP) {
+			mrdisc_recv(rx.ifindex, (uint8_t *)tmp, result);
+			igmp_recv(rx.ifindex, (uint8_t *)tmp, result);
+			continue;
+		}
+
+		/* packets sent up from kernel to daemon have ip->ip_p = 0 */
+		if (ip->ip_p != 0)
+			continue;
+
+		im = (struct igmpmsg *)tmp;
+		if (im->im_msgtype == 0)
+			continue;
+
+		inet_addr_set(&mroute.source, &im->im_src);
+		inet_addr_set(&mroute.group, &im->im_dst);
+		mroute.inbound = im->im_vif;
+		mroute.len     = 32;
+		mroute.src_len = 32;
+
+		inet_addr2str(&mroute.source, origin, sizeof(origin));
+		inet_addr2str(&mroute.group, group, sizeof(group));
+
+		iface = iface_find_by_inbound(&mroute);
+		if (!iface) {
+			smclog(LOG_WARNING, "No matching interface for VIF %u, cannot handle IGMP message %d.",
+			       mroute.inbound, im->im_msgtype);
+			continue;
+		}
+
+		/* check for IGMPMSG_NOCACHE to do (*,G) based routing. */
+		switch (im->im_msgtype) {
+		case IGMPMSG_NOCACHE:
+			/* Find any matching route for this group on that iif. */
+			smclog(LOG_DEBUG, "New multicast data from %s to group %s on %s",
 			       origin, group, iface->ifname);
+
+			result = mroute_dyn_add(&mroute);
+			if (result) {
+				/*
+				 * This is a common error, the router receives streams it is not
+				 * set up to route -- we ignore these by default, but if the user
+				 * sets a more permissive log level we help out by showing what
+				 * is going on.
+				 */
+				if (ENOENT == errno)
+					smclog(LOG_INFO, "Multicast from %s, group %s, on %s does not match any (*,G) rule",
+					       origin, group, iface->ifname);
+				continue;
+			}
+
 			script_exec(&mroute);
-		} else {
-			smclog(LOG_INFO, "Multicast from %s, group %s on wrong VIF %u, iface %s",
-			       origin, group, mroute.inbound, iface->ifname);
-		}
-		break;
+			break;
 
-	case IGMPMSG_WHOLEPKT:
+		case IGMPMSG_WRONGVIF:
+			if (mroute_move(&mroute) == 0) {
+				smclog(LOG_NOTICE, "Moved (%s,%s) inbound to %s after WRONGVIF",
+				       origin, group, iface->ifname);
+				script_exec(&mroute);
+			} else {
+				smclog(LOG_INFO, "Multicast from %s, group %s on wrong VIF %u, iface %s",
+				       origin, group, mroute.inbound, iface->ifname);
+			}
+			break;
+
+		case IGMPMSG_WHOLEPKT:
 #ifdef IGMPMSG_WRVIFWHOLE
-	case IGMPMSG_WRVIFWHOLE:
+		case IGMPMSG_WRVIFWHOLE:
 #endif
-		smclog(LOG_WARNING, "Receiving PIM register data from %s, group %s", origin, group);
-		break;
+			smclog(LOG_WARNING, "Receiving PIM register data from %s, group %s", origin, group);
+			break;
 
-	default:
-		smclog(LOG_DEBUG, "Unknown IGMP message %d from kernel", im->im_msgtype);
-		break;
+		default:
+			smclog(LOG_DEBUG, "Unknown IGMP message %d from kernel", im->im_msgtype);
+			break;
+		}
 	}
 }
 
@@ -717,12 +725,12 @@ static int mroute6_add_mif(struct iface *iface);
 
 /*
  * Receive and drop ICMPv6 stuff. This is either MLD packets or upcall
- * messages sent up from the kernel.
+ * messages sent up from the kernel.  Drain the socket on each wakeup,
+ * one poll() per batch of messages instead of one poll() per message.
  */
 static void handle_nocache6(int sd, void *arg)
 {
 	char origin[INET_ADDRSTR_LEN], group[INET_ADDRSTR_LEN];
-	struct mroute mroute = { 0 };
 	struct mrt6msg *im6;
 	struct iface *iface;
 	struct kern_rx rx;
@@ -730,90 +738,97 @@ static void handle_nocache6(int sd, void *arg)
 	int result;
 
 	(void)arg;
-	result = kern_recv(sd, tmp, sizeof(rx_packet.data), &rx);
-	if (result < 0) {
-		if (errno == EMSGSIZE)
-			return;
-		smclog(LOG_INFO, "Failed reading MLD message from kernel: %s", strerror(errno));
-		return;
-	}
+	while (1) {
+		struct mroute mroute = { 0 };
 
-	/*
-	 * The mrt6msg struct is overlayed on the ICMPv6 header, so the
-	 * im6_mbz field (must-be-zero) is the ICMPv6 type, e.g. 143 for
-	 * an MLDv2 report, and im6_msgtype its code.
-	 */
-	im6 = (struct mrt6msg *)tmp;
-	if (result > 0 && im6->im6_mbz != 0) {
-		mrdisc_recv6(rx.ifindex, (uint8_t *)tmp, result);
-		mld_recv(rx.ifindex, &rx.src, rx.hlim, (uint8_t *)tmp, result);
-		return;
-	}
-
-	if ((size_t)result < sizeof(*im6))
-		return;
-
-	if (im6->im6_msgtype == 0)
-		return;
-
-	inet_addr6_set(&mroute.source, &im6->im6_src);
-	inet_addr6_set(&mroute.group, &im6->im6_dst);
-	mroute.inbound = im6->im6_mif;
-	mroute.len     = 128;
-	mroute.src_len = 128;
-
-	inet_addr2str(&mroute.source, origin, sizeof(origin));
-	inet_addr2str(&mroute.group, group, sizeof(group));
-
-	iface = iface_find_by_inbound(&mroute);
-	if (!iface) {
-		smclog(LOG_WARNING, "No matching interface for VIF %u, cannot handle MRT6MSG %u:%u. "
-		       "Multicast source %s, dest %s", mroute.inbound, im6->im6_mbz, im6->im6_msgtype,
-		       origin, group);
-		return;
-	}
-
-	switch (im6->im6_msgtype) {
-	case MRT6MSG_NOCACHE:
-		smclog(LOG_DEBUG, "New multicast data from %s to group %s on VIF %u",
-		       origin, group, mroute.inbound);
-
-		/* Find any matching route for this group on that iif. */
-		result = mroute_dyn_add(&mroute);
-		if (result) {
-			/*
-			 * This is a common error, the router receives streams it is not
-			 * set up to route -- we ignore these by default, but if the user
-			 * sets a more permissive log level we help out by showing what
-			 * is going on.
-			 */
-			if (ENOENT == errno)
-				smclog(LOG_INFO, "Multicast from %s, group %s, on %s does not match any (*,G) rule",
-				       origin, group, iface->ifname);
+		result = kern_recv(sd, tmp, sizeof(rx_packet.data), MSG_DONTWAIT, &rx);
+		if (result < 0) {
+			/* the truncated datagram is discarded, read the next one */
+			if (errno == EMSGSIZE)
+				continue;
+			if (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR)
+				smclog(LOG_INFO, "Failed reading MLD message from kernel: %s",
+				       strerror(errno));
 			return;
 		}
 
-		script_exec(&mroute);
-		break;
+		/*
+		 * The mrt6msg struct is overlayed on the ICMPv6 header, so the
+		 * im6_mbz field (must-be-zero) is the ICMPv6 type, e.g. 143 for
+		 * an MLDv2 report, and im6_msgtype its code.
+		 */
+		im6 = (struct mrt6msg *)tmp;
+		if (result > 0 && im6->im6_mbz != 0) {
+			mrdisc_recv6(rx.ifindex, (uint8_t *)tmp, result);
+			mld_recv(rx.ifindex, &rx.src, rx.hlim, (uint8_t *)tmp, result);
+			continue;
+		}
 
-	case MRT6MSG_WRONGMIF:
-		if (mroute_move(&mroute) == 0) {
-			smclog(LOG_NOTICE, "Moved (%s,%s) inbound to %s after WRONGMIF",
-			       origin, group, iface->ifname);
+		if ((size_t)result < sizeof(*im6))
+			continue;
+
+		if (im6->im6_msgtype == 0)
+			continue;
+
+		inet_addr6_set(&mroute.source, &im6->im6_src);
+		inet_addr6_set(&mroute.group, &im6->im6_dst);
+		mroute.inbound = im6->im6_mif;
+		mroute.len     = 128;
+		mroute.src_len = 128;
+
+		inet_addr2str(&mroute.source, origin, sizeof(origin));
+		inet_addr2str(&mroute.group, group, sizeof(group));
+
+		iface = iface_find_by_inbound(&mroute);
+		if (!iface) {
+			smclog(LOG_WARNING, "No matching interface for VIF %u, cannot handle MRT6MSG %u:%u. "
+			       "Multicast source %s, dest %s", mroute.inbound, im6->im6_mbz, im6->im6_msgtype,
+			       origin, group);
+			continue;
+		}
+
+		switch (im6->im6_msgtype) {
+		case MRT6MSG_NOCACHE:
+			smclog(LOG_DEBUG, "New multicast data from %s to group %s on VIF %u",
+			       origin, group, mroute.inbound);
+
+			/* Find any matching route for this group on that iif. */
+			result = mroute_dyn_add(&mroute);
+			if (result) {
+				/*
+				 * This is a common error, the router receives streams it is not
+				 * set up to route -- we ignore these by default, but if the user
+				 * sets a more permissive log level we help out by showing what
+				 * is going on.
+				 */
+				if (ENOENT == errno)
+					smclog(LOG_INFO, "Multicast from %s, group %s, on %s does not match any (*,G) rule",
+					       origin, group, iface->ifname);
+				continue;
+			}
+
 			script_exec(&mroute);
-		} else {
-			smclog(LOG_INFO, "Multicast from %s, group %s on wrong MIF %u, iface %s",
-			       origin, group, mroute.inbound, iface->ifname);
+			break;
+
+		case MRT6MSG_WRONGMIF:
+			if (mroute_move(&mroute) == 0) {
+				smclog(LOG_NOTICE, "Moved (%s,%s) inbound to %s after WRONGMIF",
+				       origin, group, iface->ifname);
+				script_exec(&mroute);
+			} else {
+				smclog(LOG_INFO, "Multicast from %s, group %s on wrong MIF %u, iface %s",
+				       origin, group, mroute.inbound, iface->ifname);
+			}
+			break;
+
+		case MRT6MSG_WHOLEPKT:
+			smclog(LOG_WARNING, "Receiving PIM6 register data from %s, group %s", origin, group);
+			break;
+
+		default:
+			smclog(LOG_DEBUG, "Unknown MRT6MSG %u from kernel", im6->im6_msgtype);
+			break;
 		}
-		break;
-
-	case MRT6MSG_WHOLEPKT:
-		smclog(LOG_WARNING, "Receiving PIM6 register data from %s, group %s", origin, group);
-		break;
-
-	default:
-		smclog(LOG_DEBUG, "Unknown MRT6MSG %u from kernel", im6->im6_msgtype);
-		break;
 	}
 }
 #endif /* HAVE_IPV6_MULTICAST_ROUTING */
