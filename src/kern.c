@@ -64,6 +64,11 @@ static int sd6 = -1;
  * setsockopt() per kern_send().  Reset when the socket is (re)created.
  * Systems with struct ip_mreqn select egress by ifindex, others by the
  * interface address, so the latter cache the address instead.
+ *
+ * An ifindex of -1 means nothing is cached, so it never matches, not
+ * even an ifindex of -1 from the caller.  The address cache starts at
+ * INADDR_ANY, which is also what a fresh socket uses, so a hit on it
+ * skips a setsockopt() that would change nothing.
  */
 static int mc_if4 = -1;
 #ifndef HAVE_STRUCT_IP_MREQN
@@ -474,7 +479,7 @@ int kern_send(struct iface *iface, inet_addr_t *src, inet_addr_t *dst, const voi
 
 		if (sd6 == -1)
 			return errno = EAGAIN;
-		if (mc_if6 != ifindex) {
+		if (mc_if6 < 0 || mc_if6 != ifindex) {
 			if (setsockopt(sd6, IPPROTO_IPV6, IPV6_MULTICAST_IF, &ifindex, sizeof(ifindex)))
 				return -1;
 			mc_if6 = ifindex;
@@ -494,7 +499,7 @@ int kern_send(struct iface *iface, inet_addr_t *src, inet_addr_t *dst, const voi
 		if (sd4 == -1)
 			return errno = EAGAIN;
 #ifdef HAVE_STRUCT_IP_MREQN
-		if (mc_if4 != iface->ifindex) {
+		if (mc_if4 < 0 || mc_if4 != iface->ifindex) {
 			if (setsockopt(sd4, IPPROTO_IP, IP_MULTICAST_IF, &imr, sizeof(imr)))
 				return -1;
 			mc_if4 = iface->ifindex;
