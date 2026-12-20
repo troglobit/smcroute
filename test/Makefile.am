@@ -14,6 +14,7 @@ kern_egress_CPPFLAGS = -I$(top_srcdir)/src
 kern_egress_LDFLAGS  = -Wl,--wrap=setsockopt
 kern_recv_SOURCES    = kern-recv.c ../src/kern.c ../src/log.c ../src/socket.c ../src/inet.c
 kern_recv_CPPFLAGS   = -I$(top_srcdir)/src
+kern_recv_LDFLAGS    = -Wl,--wrap=recvmsg
 TEST_EXTENSIONS    = .sh
 TESTS_ENVIRONMENT  = unshare -mrun --map-auto
 if USE_PROXY
