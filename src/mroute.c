@@ -67,6 +67,12 @@ static int  is_match           (struct mroute *rule, struct mroute *cand);
 static int  is_exact_match     (struct mroute *rule, struct mroute *cand);
 static void mfc_prune_vif      (int family, int vif);
 
+/* The event loop dispatches the IPv4 and IPv6 sockets serially. */
+static union {
+	struct sockaddr_storage align;
+	char data[KERN_PACKET_MAX];
+} rx_packet;
+
 /* Check for kernel IGMPMSG_NOCACHE for (*,G) hits. I.e., source-less routes. */
 static void handle_nocache4(int sd, void *arg)
 {
@@ -76,12 +82,14 @@ static void handle_nocache4(int sd, void *arg)
 	struct iface *iface;
 	struct kern_rx rx;
 	struct ip *ip;
-	char tmp[2048];
+	char *tmp = rx_packet.data;
 	int result;
 
 	(void)arg;
-	result = kern_recv(sd, tmp, sizeof(tmp), &rx);
+	result = kern_recv(sd, tmp, sizeof(rx_packet.data), &rx);
 	if (result < 0) {
+		if (errno == EMSGSIZE)
+			return;
 		smclog(LOG_WARNING, "Failed reading IGMP message from kernel: %s", strerror(errno));
 		return;
 	}
@@ -716,12 +724,14 @@ static void handle_nocache6(int sd, void *arg)
 	struct mrt6msg *im6;
 	struct iface *iface;
 	struct kern_rx rx;
-	char tmp[2048];
+	char *tmp = rx_packet.data;
 	int result;
 
 	(void)arg;
-	result = kern_recv(sd, tmp, sizeof(tmp), &rx);
+	result = kern_recv(sd, tmp, sizeof(rx_packet.data), &rx);
 	if (result < 0) {
+		if (errno == EMSGSIZE)
+			return;
 		smclog(LOG_INFO, "Failed reading MLD message from kernel: %s", strerror(errno));
 		return;
 	}
