@@ -1,6 +1,6 @@
 AUTOMAKE_OPTIONS   = subdir-objects
 EXTRA_DIST         = address-family.sh adv.sh basic.sh batch.sh bridge.sh busy.sh contin.sh deps.sh drop.sh dyn.sh expire.sh filter.sh freebsd.sh gre.sh ipv6.sh
-EXTRA_DIST        += include.sh ipc.sh isolated.sh join.sh joinlen.sh json.sh lib.sh
+EXTRA_DIST        += include.sh ipc.sh isolated.sh join.sh join-fail.sh joinlen.sh json.sh lib.sh
 EXTRA_DIST        += leave.sh limit.sh lost.sh mem.sh membership-range.sh multi.sh mrcache.sh mrdisc.sh overlap.sh pending.sh
 EXTRA_DIST        += poison.sh proxy.sh proxy4.sh protocol.sh proxyq.sh querier.sh reload.sh reload6.sh rundir.sh script.sh timers.sh topo.sh upstream.sh vlan.sh vrfy.sh wrongvif.sh
 EXTRA_DIST        += batch-client.sh
@@ -26,6 +26,7 @@ TESTS             += drop.sh
 TESTS             += gre.sh
 TESTS             += ipc.sh
 TESTS             += isolated.sh
+TESTS             += join-fail.sh
 TESTS             += json.sh
 TESTS             += lost.sh
 TESTS             += mem.sh
