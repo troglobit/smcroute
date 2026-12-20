@@ -688,6 +688,12 @@ int mroute_del_route(struct mroute *route)
 	} else {
 		conf = conf_find(route);
 		if (!conf) {
+			struct iface *iface = iface_find_by_inbound(route);
+			char group[INET_ADDRSTR_LEN];
+
+			smclog(LOG_WARNING, "No configured route for group %s from %s",
+			       inet_addr2str(&route->group, group, sizeof(group)),
+			       iface ? iface->ifname : "unknown");
 			errno = ENOENT;
 			return -1;
 		}

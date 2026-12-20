@@ -67,6 +67,12 @@ void smclog(int severity, const char *fmt, ...)
 	va_list args;
 
 	va_start(args, fmt);
+	/* Debug traces are for the log, never for the IPC error reply. */
+	if (!conf_vrfy && severity == LOG_DEBUG) {
+		vsyslog(severity, fmt, args);
+		va_end(args);
+		return;
+	}
 	if (!conf_vrfy) {
 		vsnprintf(log_message, sizeof(log_message), fmt, args);
 	} else {
