@@ -59,6 +59,25 @@ static int sd4 = -1;
 static int sd6 = -1;
 #endif
 
+/*
+ * Cache of the egress interface last set on the raw sockets, saves one
+ * setsockopt() per kern_send().  Reset when the socket is (re)created.
+ * Systems with struct ip_mreqn select egress by ifindex, others by the
+ * interface address, so the latter cache the address instead.
+ *
+ * An ifindex of -1 means nothing is cached, so it never matches, not
+ * even an ifindex of -1 from the caller.  The address cache starts at
+ * INADDR_ANY, which is also what a fresh socket uses, so a hit on it
+ * skips a setsockopt() that would change nothing.
+ */
+static int mc_if4 = -1;
+#ifndef HAVE_STRUCT_IP_MREQN
+static struct in_addr mc_addr4;
+#endif
+#ifdef HAVE_IPV6_MULTICAST_HOST
+static int mc_if6 = -1;
+#endif
+
 /* Router Alert for queries, RFC 3376 §4.1.3 and RFC 3810 §5 */
 static const uint8_t ra4[4] = { IPOPT_RA, 4, 0, 0 };
 static int router_alert = 1;
@@ -460,8 +479,11 @@ int kern_send(struct iface *iface, inet_addr_t *src, inet_addr_t *dst, const voi
 
 		if (sd6 == -1)
 			return errno = EAGAIN;
-		if (setsockopt(sd6, IPPROTO_IPV6, IPV6_MULTICAST_IF, &ifindex, sizeof(ifindex)))
-			return -1;
+		if (mc_if6 < 0 || mc_if6 != ifindex) {
+			if (setsockopt(sd6, IPPROTO_IPV6, IPV6_MULTICAST_IF, &ifindex, sizeof(ifindex)))
+				return -1;
+			mc_if6 = ifindex;
+		}
 
 		inet_addr6_get(&to)->sin6_scope_id = ifindex;
 		slen = sizeof(struct sockaddr_in6);
@@ -476,8 +498,19 @@ int kern_send(struct iface *iface, inet_addr_t *src, inet_addr_t *dst, const voi
 #endif
 		if (sd4 == -1)
 			return errno = EAGAIN;
-		if (setsockopt(sd4, IPPROTO_IP, IP_MULTICAST_IF, &imr, sizeof(imr)))
-			return -1;
+#ifdef HAVE_STRUCT_IP_MREQN
+		if (mc_if4 < 0 || mc_if4 != iface->ifindex) {
+			if (setsockopt(sd4, IPPROTO_IP, IP_MULTICAST_IF, &imr, sizeof(imr)))
+				return -1;
+			mc_if4 = iface->ifindex;
+		}
+#else
+		if (mc_addr4.s_addr != iface->inaddr.s_addr) {
+			if (setsockopt(sd4, IPPROTO_IP, IP_MULTICAST_IF, &imr, sizeof(imr)))
+				return -1;
+			mc_addr4 = iface->inaddr;
+		}
+#endif
 
 		slen = sizeof(struct sockaddr_in);
 		sd = sd4;
@@ -497,6 +530,10 @@ int kern_mroute_init(int table_id, void (*cb)(int, void *), void *arg)
 		sd4 = socket_create(AF_INET, SOCK_RAW, IPPROTO_IGMP, cb, arg);
 		if (sd4 < 0)
 			return -1;
+		mc_if4 = -1;
+#ifndef HAVE_STRUCT_IP_MREQN
+		mc_addr4.s_addr = 0;
+#endif
 	}
 
 #if defined(__linux__) && defined(ENABLE_PROXY)
@@ -569,6 +606,10 @@ int kern_mroute_exit(void)
 
 	socket_close(sd4);
 	sd4 = -1;
+	mc_if4 = -1;
+#ifndef HAVE_STRUCT_IP_MREQN
+	mc_addr4.s_addr = 0;
+#endif
 #if defined(__linux__) && defined(ENABLE_PROXY)
 	if (sdp != -1)
 		close(sdp);
@@ -751,6 +792,7 @@ int kern_mroute6_init(int table_id, void (*cb)(int, void *), void *arg)
 		sd6 = socket_create(AF_INET6, SOCK_RAW, IPPROTO_ICMPV6, cb, arg);
 		if (sd6 < 0)
 			return -1;
+		mc_if6 = -1;
 	}
 
 #ifdef MRT6_TABLE /* Currently only available on Linux  */
@@ -827,6 +869,7 @@ int kern_mroute6_exit(void)
 
 	socket_close(sd6);
 	sd6 = -1;
+	mc_if6 = -1;
 
 	return 0;
 }
