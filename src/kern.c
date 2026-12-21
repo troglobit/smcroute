@@ -242,6 +242,7 @@ int kern_set_filter(int sd, struct iface *iface, inet_addr_t *group, int exclude
 /*
  * Read a packet from one of the mrouted sockets along with its ancillary
  * data.  The IPv4 header is part of the data, the IPv6 one is not.
+ * Never blocks: an empty socket returns -1 with errno EAGAIN.
  */
 ssize_t kern_recv(int sd, void *buf, size_t len, struct kern_rx *rx)
 {
@@ -266,7 +267,7 @@ ssize_t kern_recv(int sd, void *buf, size_t len, struct kern_rx *rx)
 	msgh.msg_control    = cmbuf;
 	msgh.msg_controllen = sizeof(cmbuf);
 
-	num = recvmsg(sd, &msgh, 0);
+	num = recvmsg(sd, &msgh, MSG_DONTWAIT);
 	if (num < 0)
 		return -1;
 
@@ -304,6 +305,38 @@ ssize_t kern_recv(int sd, void *buf, size_t len, struct kern_rx *rx)
 	if (msgh.msg_namelen >= sizeof(struct sockaddr_in6) && from.ss_family == AF_INET6)
 		inet_addr6_set(&rx->src, &((struct sockaddr_in6 *)&from)->sin6_addr);
 #endif
+
+	return num;
+}
+
+/*
+ * Read the packets queued on @sd and hand each one to @fn, so a single
+ * wakeup of the event loop handles a burst.  At most @max are read,
+ * truncated ones included, the rest wait for the next wakeup: a flood
+ * on this socket cannot starve the other sockets and the timers.
+ * Returns the number of packets handed to @fn, or -1 on a read error
+ * other than an empty socket.
+ */
+int kern_drain(int sd, void *buf, size_t len, int max, kern_rx_fn *fn)
+{
+	struct kern_rx rx;
+	int num = 0;
+
+	for (int i = 0; i < max; i++) {
+		ssize_t n = kern_recv(sd, buf, len, &rx);
+
+		if (n < 0) {
+			/* discarded by the kernel, read the next one */
+			if (errno == EMSGSIZE)
+				continue;
+			if (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)
+				break;
+			return -1;
+		}
+
+		fn(buf, (int)n, &rx);
+		num++;
+	}
 
 	return num;
 }

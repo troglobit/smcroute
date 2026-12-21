@@ -74,33 +74,23 @@ static union {
 } rx_packet;
 
 /* Check for kernel IGMPMSG_NOCACHE for (*,G) hits. I.e., source-less routes. */
-static void handle_nocache4(int sd, void *arg)
+static void nocache4(void *buf, int len, struct kern_rx *rx)
 {
 	char origin[INET_ADDRSTRLEN], group[INET_ADDRSTRLEN];
 	struct mroute mroute = { 0 };
 	struct igmpmsg *im;
 	struct iface *iface;
-	struct kern_rx rx;
 	struct ip *ip;
-	char *tmp = rx_packet.data;
+	char *tmp = buf;
 	int result;
 
-	(void)arg;
-	result = kern_recv(sd, tmp, sizeof(rx_packet.data), &rx);
-	if (result < 0) {
-		if (errno == EMSGSIZE)
-			return;
-		smclog(LOG_WARNING, "Failed reading IGMP message from kernel: %s", strerror(errno));
-		return;
-	}
-
-	if ((size_t)result < sizeof(*ip))
+	if ((size_t)len < sizeof(*ip))
 		return;
 
 	ip = (struct ip *)tmp;
 	if (ip->ip_p == IPPROTO_IGMP) {
-		mrdisc_recv(rx.ifindex, (uint8_t *)tmp, result);
-		igmp_recv(rx.ifindex, (uint8_t *)tmp, result);
+		mrdisc_recv(rx->ifindex, (uint8_t *)tmp, len);
+		igmp_recv(rx->ifindex, (uint8_t *)tmp, len);
 		return;
 	}
 
@@ -174,6 +164,14 @@ static void handle_nocache4(int sd, void *arg)
 		smclog(LOG_DEBUG, "Unknown IGMP message %d from kernel", im->im_msgtype);
 		break;
 	}
+}
+
+/* Handle what is queued, at most KERN_DRAIN_MAX messages per wakeup */
+static void handle_nocache4(int sd, void *arg)
+{
+	(void)arg;
+	if (kern_drain(sd, rx_packet.data, sizeof(rx_packet.data), KERN_DRAIN_MAX, nocache4) < 0)
+		smclog(LOG_WARNING, "Failed reading IGMP message from kernel: %s", strerror(errno));
 }
 
 static void cache_flush(void *arg)
@@ -719,24 +717,14 @@ static int mroute6_add_mif(struct iface *iface);
  * Receive and drop ICMPv6 stuff. This is either MLD packets or upcall
  * messages sent up from the kernel.
  */
-static void handle_nocache6(int sd, void *arg)
+static void nocache6(void *buf, int len, struct kern_rx *rx)
 {
 	char origin[INET_ADDRSTR_LEN], group[INET_ADDRSTR_LEN];
 	struct mroute mroute = { 0 };
 	struct mrt6msg *im6;
 	struct iface *iface;
-	struct kern_rx rx;
-	char *tmp = rx_packet.data;
+	char *tmp = buf;
 	int result;
-
-	(void)arg;
-	result = kern_recv(sd, tmp, sizeof(rx_packet.data), &rx);
-	if (result < 0) {
-		if (errno == EMSGSIZE)
-			return;
-		smclog(LOG_INFO, "Failed reading MLD message from kernel: %s", strerror(errno));
-		return;
-	}
 
 	/*
 	 * The mrt6msg struct is overlayed on the ICMPv6 header, so the
@@ -744,13 +732,13 @@ static void handle_nocache6(int sd, void *arg)
 	 * an MLDv2 report, and im6_msgtype its code.
 	 */
 	im6 = (struct mrt6msg *)tmp;
-	if (result > 0 && im6->im6_mbz != 0) {
-		mrdisc_recv6(rx.ifindex, (uint8_t *)tmp, result);
-		mld_recv(rx.ifindex, &rx.src, rx.hlim, (uint8_t *)tmp, result);
+	if (len > 0 && im6->im6_mbz != 0) {
+		mrdisc_recv6(rx->ifindex, (uint8_t *)tmp, len);
+		mld_recv(rx->ifindex, &rx->src, rx->hlim, (uint8_t *)tmp, len);
 		return;
 	}
 
-	if ((size_t)result < sizeof(*im6))
+	if ((size_t)len < sizeof(*im6))
 		return;
 
 	if (im6->im6_msgtype == 0)
@@ -815,6 +803,14 @@ static void handle_nocache6(int sd, void *arg)
 		smclog(LOG_DEBUG, "Unknown MRT6MSG %u from kernel", im6->im6_msgtype);
 		break;
 	}
+}
+
+/* Handle what is queued, at most KERN_DRAIN_MAX messages per wakeup */
+static void handle_nocache6(int sd, void *arg)
+{
+	(void)arg;
+	if (kern_drain(sd, rx_packet.data, sizeof(rx_packet.data), KERN_DRAIN_MAX, nocache6) < 0)
+		smclog(LOG_INFO, "Failed reading MLD message from kernel: %s", strerror(errno));
 }
 #endif /* HAVE_IPV6_MULTICAST_ROUTING */
 
