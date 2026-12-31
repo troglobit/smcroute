@@ -40,7 +40,13 @@ struct kern_rx {
 int kern_join_leave  (int sd, int cmd, struct mcgroup *mcg);
 int kern_set_filter  (int sd, struct iface *iface, inet_addr_t *group, int exclude, inet_addr_t *srcs, int num);
 
+/* Most messages kern_drain() handles per wakeup of the event loop */
+#define KERN_DRAIN_MAX 32
+
+typedef void (kern_rx_fn)(void *buf, int len, struct kern_rx *rx);
+
 ssize_t kern_recv    (int sd, void *buf, size_t len, struct kern_rx *rx);
+int     kern_drain   (int sd, void *buf, size_t len, int max, kern_rx_fn *fn);
 int     kern_send    (struct iface *iface, inet_addr_t *src, inet_addr_t *dst, const void *buf, size_t len);
 int     kern_proxy_queries(void);
 void    kern_router_alert(int on);
