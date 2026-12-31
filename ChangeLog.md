@@ -148,6 +148,10 @@ All notable changes to the project are documented in this file.
   e.g., `join` of an address that is not a multicast group, or `add`
   with an outbound interface that cannot be used.  `remove` of a route
   that does not exist replied with a debug message
+- A `join` that failed, on an unknown interface, a wildcard matching
+  none yet, or refused by the kernel, stayed listed in `show groups`.
+  A retry was then refused as already joined.  A `join` on an unknown
+  interface also replied with "Unknown or malformed IPC message"
 - `smcrouted` waited for an IPC client to send its command, and to read
   the reply, for as long as it stayed connected.  A client now gets one
   second

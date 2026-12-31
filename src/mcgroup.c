@@ -313,6 +313,7 @@ int mcgroup_action(int cmd, const char *ifname, inet_addr_t *source, int src_len
 	struct mcgroup *mcg;
 	struct ifmatch state;
 	struct inet_iter sources, groups;
+	int joined = 0;
 	int rc = 0;
 	int sd;
 
@@ -424,9 +425,10 @@ int mcgroup_action(int cmd, const char *ifname, inet_addr_t *source, int src_len
 					break;
 				}
 
-				if (cmd)
+				if (cmd) {
 					list_add(sd, mcg);
-				else
+					joined++;
+				} else
 					list_rem(sd, mcg);
 			}
 
@@ -436,9 +438,22 @@ int mcgroup_action(int cmd, const char *ifname, inet_addr_t *source, int src_len
 		mcg->source = siter.orig;
 	}
 
+	if (cmd && !state.match_count) {
+		smclog(LOG_WARNING, "Cannot join (%s,%s), unknown interface %s", src, grp, ifname);
+		errno = ENODEV;
+		rc = 1;
+	}
+
 	if (!cmd) {
 		TAILQ_REMOVE(&conf_list, mcg, link);
 		free_mc_sock(mcg->sd);
+		free(mcg);
+	} else if (rc && !joined) {
+		/*
+		 * Forget a failed join that holds no membership, or a retry
+		 * is refused as already joined and a reload skips it.
+		 */
+		TAILQ_REMOVE(&conf_list, mcg, link);
 		free(mcg);
 	}
 
